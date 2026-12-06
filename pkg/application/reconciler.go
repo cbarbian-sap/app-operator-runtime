@@ -10,6 +10,7 @@ import (
 	"github.com/sap/app-operator-runtime/internal/backoff"
 	"github.com/sap/app-operator-runtime/internal/client"
 	"github.com/sap/app-operator-runtime/internal/facade"
+	"github.com/sap/app-operator-runtime/internal/reference"
 	"github.com/sap/app-operator-runtime/internal/util"
 	"github.com/sap/app-operator-runtime/pkg/types"
 	corcluster "github.com/sap/component-operator-runtime/pkg/cluster"
@@ -46,7 +47,7 @@ const (
 	ReadyReasonUnknown            = "Unknown"
 
 	ApplicationVersionReadyReasonReady                             = "Ready"
-	ApplicationVersionReadyReasonNoCurrentApplicationVersion       = "NoCurrentApplicationVersion"
+	ApplicationVersionReadyReasonNoApplicationVersion              = "NoCurrentApplicationVersion"
 	ApplicationVersionReadyReasonCurrentApplicationVersionBumped   = "CurrentApplicationVersionBumped"
 	ApplicationVersionReadyReasonCurrentApplicationVersionNotReady = "CurrentApplicationVersionNotReady"
 	ApplicationVersionReadyReasonNextApplicationVersionNotReady    = "NextApplicationVersionNotReady"
@@ -58,8 +59,8 @@ const (
 )
 
 const (
-	immediately     = time.Millisecond
-	requeueInterval = 10 * time.Minute
+	immediately              = time.Millisecond
+	requeueIntervalWhenReady = 10 * time.Minute
 )
 
 type Reconciler[A types.Application, V types.ApplicationVersion, T types.Tenant] struct {
@@ -73,7 +74,7 @@ type Reconciler[A types.Application, V types.ApplicationVersion, T types.Tenant]
 	tenantGvk             schema.GroupVersionKind
 	dependentsGenerator   types.ApplicationGenerator[A]
 	dependentsReconciler  *correconciler.Reconciler
-	backoff               *backoff.Backoff
+	backoffs              map[string]*backoff.Backoff
 }
 
 func NewReconciler[A types.Application, V types.ApplicationVersion, T types.Tenant](
@@ -87,7 +88,11 @@ func NewReconciler[A types.Application, V types.ApplicationVersion, T types.Tena
 		config:              config,
 		schemeBuilder:       schemeBuilder,
 		dependentsGenerator: dependentsGenerator,
-		backoff:             backoff.NewBackoff(backoff.NewDefaultRateLimiter(10 * time.Second)),
+		backoffs: map[string]*backoff.Backoff{
+			ConditionReady:                   backoff.NewBackoff(backoff.NewDefaultRateLimiter(10 * time.Second)),
+			ConditionApplicationVersionReady: backoff.NewBackoff(backoff.NewDefaultRateLimiter(10 * time.Second)),
+			ConditionAllTenantsReady:         backoff.NewBackoff(backoff.NewDefaultRateLimiter(10 * time.Second)),
+		},
 	}
 }
 
@@ -102,6 +107,10 @@ func (r *Reconciler[A, V, T]) Reconcile(ctx context.Context, request ctrl.Reques
 			return ctrl.Result{}, nil
 		}
 		return ctrl.Result{}, fmt.Errorf("unexpected get error: %w", err)
+	}
+	applicationDigest, err := reference.ResolveReferences(ctx, r.client, application)
+	if err != nil {
+		return ctrl.Result{}, fmt.Errorf("failed to resolve references: %w", err)
 	}
 	xapplication := facade.Application(application)
 
@@ -135,8 +144,10 @@ func (r *Reconciler[A, V, T]) Reconcile(ctx context.Context, request ctrl.Reques
 			xapplication.Status.SetCondition(ConditionReady, metav1.ConditionFalse, ReadyReasonError, util.Capitalize(err.Error()))
 		}
 
-		if xapplication.Status.GetCondition(ConditionReady).Status == metav1.ConditionTrue || err != nil {
-			r.backoff.Forget(request)
+		for _, condType := range []string{ConditionReady, ConditionApplicationVersionReady, ConditionAllTenantsReady} {
+			if cond := xapplication.Status.GetCondition(condType); cond == nil || cond.Status == metav1.ConditionTrue || err != nil {
+				r.backoffs[condType].Forget(request)
+			}
 		}
 
 		if skipStatusUpdate {
@@ -159,9 +170,12 @@ func (r *Reconciler[A, V, T]) Reconcile(ctx context.Context, request ctrl.Reques
 
 	tenantList, err := util.NewList[T](r.client.Scheme())
 	if err != nil {
-		return ctrl.Result{}, fmt.Errorf("failed to determine tenant list: %w", err)
+		return ctrl.Result{}, fmt.Errorf("failed to allocate tenant list: %w", err)
 	}
-	if err := r.client.List(ctx, tenantList, ctrlclient.InNamespace(application.GetNamespace()), ctrlclient.MatchingFields{"spec.applicationName": application.GetName()}); err != nil {
+	if err := r.client.List(ctx, tenantList,
+		ctrlclient.InNamespace(application.GetNamespace()),
+		ctrlclient.MatchingFields{"spec.applicationName": application.GetName()},
+	); err != nil {
 		return ctrl.Result{}, fmt.Errorf("failed to list tenants: %w", err)
 	}
 	tenants, err := util.ExtractList[T](tenantList)
@@ -171,7 +185,6 @@ func (r *Reconciler[A, V, T]) Reconcile(ctx context.Context, request ctrl.Reques
 
 	inventory := xapplication.Status.GetInventory()
 	ownerId := fmt.Sprintf("%s/%s/%s/%s", r.applicationGvk.Group, r.applicationGvk.Kind, application.GetNamespace(), application.GetName())
-	applicationDigest := "xxx"
 
 	if application.GetDeletionTimestamp().IsZero() {
 		dependents, err := r.dependentsGenerator.Generate(application)
@@ -182,7 +195,7 @@ func (r *Reconciler[A, V, T]) Reconcile(ctx context.Context, request ctrl.Reques
 			return ctrl.Result{}, fmt.Errorf("failed to apply dependents: %w", err)
 		} else if !ok {
 			xapplication.Status.SetCondition(ConditionReady, metav1.ConditionFalse, ReadyReasonDependentsNotReady, "Waiting for dependents to be ready")
-			return ctrl.Result{RequeueAfter: r.backoff.Next(request, applicationDigest, ConditionReady, ReadyReasonDependentsNotReady)}, nil
+			return ctrl.Result{RequeueAfter: r.backoffs[ConditionReady].Next(request, applicationDigest, ReadyReasonDependentsNotReady)}, nil
 		}
 
 		xapplication.Status.SetCondition(ConditionReady, metav1.ConditionTrue, ReadyReasonReady, "All dependents are ready")
@@ -208,7 +221,12 @@ func (r *Reconciler[A, V, T]) Reconcile(ctx context.Context, request ctrl.Reques
 		if nextApplicationVersionRef != nil {
 			nextApplicationVersion = util.New[V]()
 			if err := r.client.Get(ctx, ctrlclient.ObjectKey{Namespace: application.GetNamespace(), Name: nextApplicationVersionRef.Name}, nextApplicationVersion); err != nil {
-				return ctrl.Result{}, fmt.Errorf("failed to get next application version: %w", err)
+				if apierrors.IsNotFound(err) {
+					xapplication.Status.SetNextApplicationVersion(nil)
+					return ctrl.Result{RequeueAfter: immediately}, nil
+				} else {
+					return ctrl.Result{}, fmt.Errorf("failed to get next application version: %w", err)
+				}
 			}
 			xnextApplicationVersion = facade.ApplicationVersion(nextApplicationVersion)
 			// TODO: is this safety check really necessary?
@@ -225,20 +243,20 @@ func (r *Reconciler[A, V, T]) Reconcile(ctx context.Context, request ctrl.Reques
 				return ctrl.Result{RequeueAfter: immediately}, nil
 			} else {
 				xapplication.Status.SetCondition(ConditionApplicationVersionReady, metav1.ConditionFalse, ApplicationVersionReadyReasonNextApplicationVersionNotReady, "Waiting for next application version to be ready")
-				return ctrl.Result{RequeueAfter: r.backoff.Next(request, applicationDigest, ConditionApplicationVersionReady, ApplicationVersionReadyReasonNextApplicationVersionNotReady)}, nil
+				return ctrl.Result{RequeueAfter: r.backoffs[ConditionApplicationVersionReady].Next(request, applicationDigest, ApplicationVersionReadyReasonNextApplicationVersionNotReady)}, nil
 			}
 		}
 
 		numTenants := len(tenants)
 		if currentApplicationVersionRef == nil {
 			if numTenants > 0 {
-				xapplication.Status.SetCondition(ConditionApplicationVersionReady, metav1.ConditionFalse, ApplicationVersionReadyReasonNoCurrentApplicationVersion, "No current application version found but tenants exist")
-				return ctrl.Result{RequeueAfter: r.backoff.Next(request, applicationDigest, ConditionApplicationVersionReady, ApplicationVersionReadyReasonNoCurrentApplicationVersion)}, nil
+				xapplication.Status.SetCondition(ConditionApplicationVersionReady, metav1.ConditionFalse, ApplicationVersionReadyReasonNoApplicationVersion, "No (current or next) application version found but tenants exist")
+				return ctrl.Result{RequeueAfter: r.backoffs[ConditionApplicationVersionReady].Next(request, applicationDigest, ApplicationVersionReadyReasonNoApplicationVersion)}, nil
 			}
 		} else {
 			if !xcurrentApplicationVersion.IsReady() {
 				xapplication.Status.SetCondition(ConditionApplicationVersionReady, metav1.ConditionFalse, ApplicationVersionReadyReasonCurrentApplicationVersionNotReady, "Waiting for current application version to be ready")
-				return ctrl.Result{RequeueAfter: r.backoff.Next(request, applicationDigest, ConditionApplicationVersionReady, ApplicationVersionReadyReasonCurrentApplicationVersionNotReady)}, nil
+				return ctrl.Result{RequeueAfter: r.backoffs[ConditionApplicationVersionReady].Next(request, applicationDigest, ApplicationVersionReadyReasonCurrentApplicationVersionNotReady)}, nil
 			}
 		}
 
@@ -250,6 +268,10 @@ func (r *Reconciler[A, V, T]) Reconcile(ctx context.Context, request ctrl.Reques
 			xtenant := facade.Tenant(tenant)
 			if !xtenant.IsReady() {
 				numUnreadyTenants++
+			}
+			if xtenant.Spec.GetApplicationVersionName() != "" {
+				// don't bump tenants which explicitly pin their application version through their spec
+				continue
 			}
 			currentTenantVersionRef := xtenant.Status.GetCurrentApplicationVersion()
 			processingTenantVersionRef := xtenant.Status.GetProcessingApplicationVersion()
@@ -265,12 +287,13 @@ func (r *Reconciler[A, V, T]) Reconcile(ctx context.Context, request ctrl.Reques
 
 		if numUnreadyTenants > 0 {
 			xapplication.Status.SetCondition(ConditionAllTenantsReady, metav1.ConditionFalse, AllTenantsReadyReasonNotAllTenantsReady, "Not all tenants are ready")
-			return ctrl.Result{RequeueAfter: r.backoff.Next(request, applicationDigest, ConditionAllTenantsReady, AllTenantsReadyReasonNotAllTenantsReady)}, nil
+			return ctrl.Result{RequeueAfter: r.backoffs[ConditionAllTenantsReady].Next(request, applicationDigest, AllTenantsReadyReasonNotAllTenantsReady)}, nil
 		}
 
 		xapplication.Status.SetCondition(ConditionAllTenantsReady, metav1.ConditionTrue, AllTenantsReadyReasonReady, "All tenants are ready")
-		return ctrl.Result{RequeueAfter: requeueInterval}, nil
+		return ctrl.Result{RequeueAfter: requeueIntervalWhenReady}, nil
 	} else {
+		// xxx
 		return ctrl.Result{}, nil
 	}
 }
@@ -348,7 +371,6 @@ func (r *Reconciler[A, V, T]) SetupWithManagerAndBuilder(mgr ctrl.Manager, blder
 		)).
 		Watches(t, ctrlhandler.EnqueueRequestsFromMapFunc(func(ctx context.Context, object ctrlclient.Object) []ctrl.Request {
 			xobject := facade.HavingStatus[applicationReferrer](object)
-			fmt.Printf("Enqueueing request (from tenant) for application: %s/%s\n", xobject.GetNamespace(), xobject.Spec.GetApplicationName())
 			return []ctrl.Request{{NamespacedName: apitypes.NamespacedName{
 				Namespace: xobject.GetNamespace(),
 				Name:      xobject.Spec.GetApplicationName(),

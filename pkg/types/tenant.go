@@ -10,7 +10,7 @@ type Tenant interface {
 
 type TenantSpec interface {
 	GetApplicationName() string
-	GetVersion() SemVer
+	GetApplicationVersionName() string
 }
 
 type TenantStatus interface {

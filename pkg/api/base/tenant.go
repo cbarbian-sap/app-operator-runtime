@@ -5,8 +5,8 @@ import (
 )
 
 type TenantSpec struct {
-	ApplicationName string       `json:"applicationName"`
-	Version         types.SemVer `json:"version,omitempty"`
+	ApplicationName        string `json:"applicationName"`
+	ApplicationVersionName string `json:"applicationVersionName,omitempty"`
 }
 
 var _ types.TenantSpec = &TenantSpec{}
@@ -15,8 +15,8 @@ func (s *TenantSpec) GetApplicationName() string {
 	return s.ApplicationName
 }
 
-func (s *TenantSpec) GetVersion() types.SemVer {
-	return s.Version
+func (s *TenantSpec) GetApplicationVersionName() string {
+	return s.ApplicationVersionName
 }
 
 type TenantStatus struct {

@@ -10,6 +10,7 @@ import (
 	"github.com/sap/app-operator-runtime/internal/backoff"
 	"github.com/sap/app-operator-runtime/internal/client"
 	"github.com/sap/app-operator-runtime/internal/facade"
+	"github.com/sap/app-operator-runtime/internal/reference"
 	"github.com/sap/app-operator-runtime/internal/util"
 	"github.com/sap/app-operator-runtime/pkg/types"
 	corcluster "github.com/sap/component-operator-runtime/pkg/cluster"
@@ -25,6 +26,7 @@ import (
 	ctrlclient "sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/apiutil"
 	ctrlcontroller "sigs.k8s.io/controller-runtime/pkg/controller"
+	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 	ctrlcontrollerutil "sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 	ctrlevent "sigs.k8s.io/controller-runtime/pkg/event"
 	ctrllog "sigs.k8s.io/controller-runtime/pkg/log"
@@ -32,20 +34,27 @@ import (
 )
 
 const (
-	ConditionReady = types.ConditionReady
+	ConditionReady    = types.ConditionReady
+	ConditionDeleting = types.ConditionDeleting
 )
 
 const (
 	ReadyReasonReady                 = "Ready"
 	ReadyReasonDependentsNotReady    = "DependentsNotReady"
 	ReadyReasonProcessingNextVersion = "ProcessingNextVersion"
+	ReadyReasonDeleting              = "Deleting"
 	ReadyReasonError                 = "Error"
 	ReadyReasonUnknown               = "Unknown"
+
+	DeletingReasonDeletingDependents = "DeletingDependents"
+	DeletingReasonRunningHooks       = "RunningHooks"
+	DeletingReasonDeletingHooks      = "DeletingHooks"
+	DeletingReasonDeleted            = "Deleted"
 )
 
 const (
-	immediately     = time.Millisecond
-	requeueInterval = 10 * time.Minute
+	immediately              = time.Millisecond
+	requeueIntervalWhenReady = 10 * time.Minute
 )
 
 type Reconciler[A types.Application, V types.ApplicationVersion, T types.Tenant] struct {
@@ -59,7 +68,7 @@ type Reconciler[A types.Application, V types.ApplicationVersion, T types.Tenant]
 	tenantGvk             schema.GroupVersionKind
 	dependentsGenerator   types.TenantGenerator[A, V, T]
 	dependentsReconciler  *correconciler.Reconciler
-	backoff               *backoff.Backoff
+	backoffs              map[string]*backoff.Backoff
 }
 
 func NewReconciler[A types.Application, V types.ApplicationVersion, T types.Tenant](
@@ -73,7 +82,10 @@ func NewReconciler[A types.Application, V types.ApplicationVersion, T types.Tena
 		config:              config,
 		schemeBuilder:       schemeBuilder,
 		dependentsGenerator: dependentsGenerator,
-		backoff:             backoff.NewBackoff(backoff.NewDefaultRateLimiter(10 * time.Second)),
+		backoffs: map[string]*backoff.Backoff{
+			ConditionReady:    backoff.NewBackoff(backoff.NewDefaultRateLimiter(10 * time.Second)),
+			ConditionDeleting: backoff.NewBackoff(backoff.NewDefaultRateLimiter(10 * time.Second)),
+		},
 	}
 }
 
@@ -88,6 +100,10 @@ func (r *Reconciler[A, V, T]) Reconcile(ctx context.Context, request ctrl.Reques
 			return ctrl.Result{}, nil
 		}
 		return ctrl.Result{}, fmt.Errorf("unexpected get error: %w", err)
+	}
+	tenantDigest, err := reference.ResolveReferences(ctx, r.client, tenant)
+	if err != nil {
+		return ctrl.Result{}, fmt.Errorf("failed to resolve references: %w", err)
 	}
 	xtenant := facade.Tenant(tenant)
 
@@ -119,8 +135,10 @@ func (r *Reconciler[A, V, T]) Reconcile(ctx context.Context, request ctrl.Reques
 			xtenant.Status.SetCondition(ConditionReady, metav1.ConditionFalse, ReadyReasonError, util.Capitalize(err.Error()))
 		}
 
-		if xtenant.Status.GetCondition(ConditionReady).Status == metav1.ConditionTrue || err != nil {
-			r.backoff.Forget(request)
+		for _, condType := range []string{ConditionReady, ConditionDeleting} {
+			if cond := xtenant.Status.GetCondition(condType); cond == nil || cond.Status == metav1.ConditionTrue || err != nil {
+				r.backoffs[condType].Forget(request)
+			}
 		}
 
 		if skipStatusUpdate {
@@ -147,20 +165,50 @@ func (r *Reconciler[A, V, T]) Reconcile(ctx context.Context, request ctrl.Reques
 		return ctrl.Result{}, fmt.Errorf("failed to get application: %w", err)
 	}
 
+	// xxx: we should enforce presence of the current application version?
+	// xxx: we should tolerate missing processing or next application versions
+
+	// xxx: populate
 	applicationVersions := make(map[string]V)
-	for _, ref := range []*types.Version{xtenant.Status.GetCurrentApplicationVersion(), xtenant.Status.GetProcessingApplicationVersion(), xtenant.Status.GetNextApplicationVersion()} {
-		if ref != nil {
-			applicationVersion := util.New[V]()
-			if err := r.client.Get(ctx, ctrlclient.ObjectKey{Namespace: tenant.GetNamespace(), Name: ref.Name}, applicationVersion); err != nil {
-				return ctrl.Result{}, fmt.Errorf("failed to get application version: %w", err)
+
+	currentApplicationVersionRef := xtenant.Status.GetCurrentApplicationVersion()
+	/*
+		var currentApplicationVersion V
+		if currentApplicationVersionRef != nil {
+			currentApplicationVersion = util.New[V]()
+			if err := r.client.Get(ctx, ctrlclient.ObjectKey{Namespace: tenant.GetNamespace(), Name: currentApplicationVersionRef.Name}, currentApplicationVersion); err != nil {
+				return ctrl.Result{}, fmt.Errorf("failed to get current application version: %w", err)
 			}
-			applicationVersions[ref.Name] = applicationVersion
+			applicationVersions[currentApplicationVersionRef.Name] = currentApplicationVersion
 		}
-	}
+	*/
+
+	processingApplicationVersionRef := xtenant.Status.GetProcessingApplicationVersion()
+	/*
+		var processingApplicationVersion V
+		if processingApplicationVersionRef != nil {
+			processingApplicationVersion = util.New[V]()
+			if err := r.client.Get(ctx, ctrlclient.ObjectKey{Namespace: tenant.GetNamespace(), Name: processingApplicationVersionRef.Name}, processingApplicationVersion); err != nil {
+				return ctrl.Result{}, fmt.Errorf("failed to get processing application version: %w", err)
+			}
+			applicationVersions[processingApplicationVersionRef.Name] = processingApplicationVersion
+		}
+	*/
+
+	nextApplicationVersionRef := xtenant.Status.GetNextApplicationVersion()
+	/*
+		var nextApplicationVersion V
+		if nextApplicationVersionRef != nil {
+			nextApplicationVersion = util.New[V]()
+			if err := r.client.Get(ctx, ctrlclient.ObjectKey{Namespace: tenant.GetNamespace(), Name: nextApplicationVersionRef.Name}, nextApplicationVersion); err != nil {
+				return ctrl.Result{}, fmt.Errorf("failed to get next application version: %w", err)
+			}
+			applicationVersions[nextApplicationVersionRef.Name] = nextApplicationVersion
+		}
+	*/
 
 	inventory := xtenant.Status.GetInventory()
 	ownerId := fmt.Sprintf("%s/%s/%s/%s", r.tenantGvk.Group, r.tenantGvk.Kind, tenant.GetNamespace(), tenant.GetName())
-	tenantDigest := "xxx"
 
 	if tenant.GetDeletionTimestamp().IsZero() {
 		dependents, err := r.dependentsGenerator.Generate(application, applicationVersions, tenant)
@@ -171,25 +219,120 @@ func (r *Reconciler[A, V, T]) Reconcile(ctx context.Context, request ctrl.Reques
 			return ctrl.Result{}, fmt.Errorf("failed to apply dependents: %w", err)
 		} else if !ok {
 			xtenant.Status.SetCondition(ConditionReady, metav1.ConditionFalse, ReadyReasonDependentsNotReady, "Waiting for dependents to be ready")
-			return ctrl.Result{RequeueAfter: r.backoff.Next(request, tenantDigest, ConditionReady, ReadyReasonDependentsNotReady)}, nil
+			return ctrl.Result{RequeueAfter: r.backoffs[ConditionReady].Next(request, tenantDigest, ReadyReasonDependentsNotReady)}, nil
 		}
 
-		processingTenantVersionRef := xtenant.Status.GetProcessingApplicationVersion()
-		nextTenantVersionRef := xtenant.Status.GetNextApplicationVersion()
-		if processingTenantVersionRef != nil {
-			xtenant.Status.SetCurrentApplicationVersion(processingTenantVersionRef)
+		if applicationVersionName := xtenant.Spec.GetApplicationVersionName(); applicationVersionName != "" {
+			applicationVersion := util.New[V]()
+			if err := r.client.Get(ctx, ctrlclient.ObjectKey{Namespace: tenant.GetNamespace(), Name: applicationVersionName}, applicationVersion); err != nil {
+				return ctrl.Result{}, fmt.Errorf("failed to get application version: %w", err)
+			}
+			xapplicationVersion := facade.ApplicationVersion(applicationVersion)
+			if nextApplicationVersionRef != nil {
+				if nextApplicationVersionRef.Name != applicationVersionName {
+					if xapplicationVersion.Spec.GetVersion().GreaterThan(nextApplicationVersionRef.Version) {
+						nextApplicationVersionRef = &types.Version{
+							Name:    applicationVersion.GetName(),
+							Version: xapplicationVersion.Spec.GetVersion(),
+						}
+						xtenant.Status.SetNextApplicationVersion(nextApplicationVersionRef)
+					} else if xapplicationVersion.Spec.GetVersion().LessThan(nextApplicationVersionRef.Version) {
+						return ctrl.Result{}, fmt.Errorf("requeested application version %s is lower than the next application version %s", applicationVersion.GetName(), nextApplicationVersionRef.Name)
+					}
+				}
+			} else if processingApplicationVersionRef != nil {
+				if processingApplicationVersionRef.Name != applicationVersionName {
+					if xapplicationVersion.Spec.GetVersion().GreaterThan(processingApplicationVersionRef.Version) {
+						nextApplicationVersionRef = &types.Version{
+							Name:    applicationVersion.GetName(),
+							Version: xapplicationVersion.Spec.GetVersion(),
+						}
+						xtenant.Status.SetNextApplicationVersion(nextApplicationVersionRef)
+					} else if xapplicationVersion.Spec.GetVersion().LessThan(processingApplicationVersionRef.Version) {
+						return ctrl.Result{}, fmt.Errorf("requeested application version %s is lower than the processing application version %s", applicationVersion.GetName(), processingApplicationVersionRef.Name)
+					}
+				}
+			} else if currentApplicationVersionRef != nil {
+				if currentApplicationVersionRef.Name != applicationVersionName {
+					if xapplicationVersion.Spec.GetVersion().GreaterThan(currentApplicationVersionRef.Version) {
+						nextApplicationVersionRef = &types.Version{
+							Name:    applicationVersion.GetName(),
+							Version: xapplicationVersion.Spec.GetVersion(),
+						}
+						xtenant.Status.SetNextApplicationVersion(nextApplicationVersionRef)
+					} else if xapplicationVersion.Spec.GetVersion().LessThan(currentApplicationVersionRef.Version) {
+						return ctrl.Result{}, fmt.Errorf("requeested application version %s is lower than the current application version %s", applicationVersion.GetName(), currentApplicationVersionRef.Name)
+					}
+				}
+			} else {
+				nextApplicationVersionRef = &types.Version{
+					Name:    applicationVersion.GetName(),
+					Version: xapplicationVersion.Spec.GetVersion(),
+				}
+				xtenant.Status.SetNextApplicationVersion(nextApplicationVersionRef)
+			}
+		}
+
+		if processingApplicationVersionRef != nil {
+			xtenant.Status.SetCurrentApplicationVersion(processingApplicationVersionRef)
 			xtenant.Status.SetProcessingApplicationVersion(nil)
 		}
-		if nextTenantVersionRef != nil {
-			xtenant.Status.SetProcessingApplicationVersion(nextTenantVersionRef)
+		if nextApplicationVersionRef != nil {
+			xtenant.Status.SetProcessingApplicationVersion(nextApplicationVersionRef)
 			xtenant.Status.SetNextApplicationVersion(nil)
 			xtenant.Status.SetCondition(ConditionReady, metav1.ConditionFalse, ReadyReasonProcessingNextVersion, "Processing next application version")
-			return ctrl.Result{RequeueAfter: r.backoff.Next(request, tenantDigest, ConditionReady, ReadyReasonProcessingNextVersion)}, nil
+			return ctrl.Result{RequeueAfter: r.backoffs[ConditionReady].Next(request, tenantDigest, ReadyReasonProcessingNextVersion)}, nil
 		}
 
 		xtenant.Status.SetCondition(ConditionReady, metav1.ConditionTrue, ReadyReasonReady, "All dependents are ready")
-		return ctrl.Result{RequeueAfter: requeueInterval}, nil
+		return ctrl.Result{RequeueAfter: requeueIntervalWhenReady}, nil
 	} else {
+		if xtenant.Status.AddCondition(ConditionDeleting, metav1.ConditionTrue, DeletingReasonDeletingDependents, "Waiting for dependents to be gone") {
+			xtenant.Status.SetCondition(ConditionReady, metav1.ConditionFalse, ReadyReasonDeleting, "Deleting tenant")
+			return ctrl.Result{RequeueAfter: immediately}, nil
+		}
+
+		switch xtenant.Status.GetCondition(ConditionDeleting).Reason {
+		case DeletingReasonDeletingDependents:
+			if ok, err := r.dependentsReconciler.Delete(ctx, inventory, ownerId); err != nil {
+				return ctrl.Result{}, fmt.Errorf("failed to delete dependents: %w", err)
+			} else if !ok {
+				xtenant.Status.SetCondition(ConditionReady, metav1.ConditionFalse, ReadyReasonDeleting, "Deleting dependents")
+				return ctrl.Result{RequeueAfter: r.backoffs[ConditionDeleting].Next(request, tenantDigest, DeletingReasonDeletingDependents)}, nil
+			}
+			xtenant.Status.SetCondition(ConditionDeleting, metav1.ConditionTrue, DeletingReasonRunningHooks, "Running hooks")
+			return ctrl.Result{RequeueAfter: immediately}, nil
+		case DeletingReasonRunningHooks:
+			// note: this Generate() call is special because it's called with tenant having a deletion timestamp; caution: references might be not loaded
+			hooks, err := r.dependentsGenerator.Generate(application, applicationVersions, tenant)
+			if err != nil {
+				return ctrl.Result{}, fmt.Errorf("failed to generate hooks: %w", err)
+			}
+			if ok, err := r.dependentsReconciler.Apply(ctx, inventory, hooks, tenant.GetNamespace(), ownerId, tenantDigest); err != nil {
+				return ctrl.Result{}, fmt.Errorf("failed to apply hooks: %w", err)
+			} else if !ok {
+				xtenant.Status.SetCondition(ConditionReady, metav1.ConditionFalse, ReadyReasonDeleting, "Running deletion hooks")
+				return ctrl.Result{RequeueAfter: r.backoffs[ConditionDeleting].Next(request, tenantDigest, DeletingReasonRunningHooks)}, nil
+			}
+			xtenant.Status.SetCondition(ConditionDeleting, metav1.ConditionTrue, DeletingReasonDeletingHooks, "Deleting hooks")
+			return ctrl.Result{RequeueAfter: immediately}, nil
+		case DeletingReasonDeletingHooks:
+			if ok, err := r.dependentsReconciler.Delete(ctx, inventory, ownerId); err != nil {
+				return ctrl.Result{}, fmt.Errorf("failed to delete hooks: %w", err)
+			} else if !ok {
+				xtenant.Status.SetCondition(ConditionReady, metav1.ConditionFalse, ReadyReasonDeleting, "Deleting deletion hooks")
+				return ctrl.Result{RequeueAfter: r.backoffs[ConditionDeleting].Next(request, tenantDigest, DeletingReasonDeletingHooks)}, nil
+			}
+			xtenant.Status.SetCondition(ConditionDeleting, metav1.ConditionTrue, DeletingReasonDeleted, "Deletion completed")
+			return ctrl.Result{RequeueAfter: immediately}, nil
+		case DeletingReasonDeleted:
+			if controllerutil.RemoveFinalizer(tenant, r.finalizer) {
+				if err := r.client.Update(ctx, tenant); err != nil {
+					return ctrl.Result{}, fmt.Errorf("failed to update finalizers: %w", err)
+				}
+				skipStatusUpdate = true
+			}
+		}
 		return ctrl.Result{}, nil
 	}
 }

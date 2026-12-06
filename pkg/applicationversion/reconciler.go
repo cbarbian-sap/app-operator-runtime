@@ -10,6 +10,7 @@ import (
 	"github.com/sap/app-operator-runtime/internal/backoff"
 	"github.com/sap/app-operator-runtime/internal/client"
 	"github.com/sap/app-operator-runtime/internal/facade"
+	"github.com/sap/app-operator-runtime/internal/reference"
 	"github.com/sap/app-operator-runtime/internal/util"
 	"github.com/sap/app-operator-runtime/pkg/types"
 	corcluster "github.com/sap/component-operator-runtime/pkg/cluster"
@@ -25,6 +26,7 @@ import (
 	ctrlclient "sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/apiutil"
 	ctrlcontroller "sigs.k8s.io/controller-runtime/pkg/controller"
+	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 	ctrlcontrollerutil "sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 	ctrlevent "sigs.k8s.io/controller-runtime/pkg/event"
 	ctrllog "sigs.k8s.io/controller-runtime/pkg/log"
@@ -32,19 +34,26 @@ import (
 )
 
 const (
-	ConditionReady = types.ConditionReady
+	ConditionReady    = types.ConditionReady
+	ConditionDeleting = types.ConditionDeleting
 )
 
 const (
 	ReadyReasonReady              = "Ready"
 	ReadyReasonDependentsNotReady = "DependentsNotReady"
+	ReadyReasonDeletionBlocked    = "DeletionBlocked"
+	ReadyReasonDeleting           = "Deleting"
 	ReadyReasonError              = "Error"
 	ReadyReasonUnknown            = "Unknown"
+
+	DeletingReasonDeletingDependents = "DeletingDependents"
+	DeletingReasonDeleted            = "Deleted"
 )
 
 const (
-	immediately     = time.Millisecond
-	requeueInterval = 10 * time.Minute
+	immediately                        = time.Millisecond
+	requeueIntervalWhenReady           = 10 * time.Minute
+	requeueIntervalWhenDeletionBlocked = 1 * time.Minute
 )
 
 type Reconciler[A types.Application, V types.ApplicationVersion, T types.Tenant] struct {
@@ -58,7 +67,7 @@ type Reconciler[A types.Application, V types.ApplicationVersion, T types.Tenant]
 	tenantGvk             schema.GroupVersionKind
 	dependentsGenerator   types.ApplicationVersionGenerator[A, V]
 	dependentsReconciler  *correconciler.Reconciler
-	backoff               *backoff.Backoff
+	backoffs              map[string]*backoff.Backoff
 }
 
 func NewReconciler[A types.Application, V types.ApplicationVersion, T types.Tenant](
@@ -72,7 +81,10 @@ func NewReconciler[A types.Application, V types.ApplicationVersion, T types.Tena
 		config:              config,
 		schemeBuilder:       schemeBuilder,
 		dependentsGenerator: dependentsGenerator,
-		backoff:             backoff.NewBackoff(backoff.NewDefaultRateLimiter(10 * time.Second)),
+		backoffs: map[string]*backoff.Backoff{
+			ConditionReady:    backoff.NewBackoff(backoff.NewDefaultRateLimiter(10 * time.Second)),
+			ConditionDeleting: backoff.NewBackoff(backoff.NewDefaultRateLimiter(10 * time.Second)),
+		},
 	}
 }
 
@@ -87,6 +99,10 @@ func (r *Reconciler[A, V, T]) Reconcile(ctx context.Context, request ctrl.Reques
 			return ctrl.Result{}, nil
 		}
 		return ctrl.Result{}, fmt.Errorf("unexpected get error: %w", err)
+	}
+	applicationVersionDigest, err := reference.ResolveReferences(ctx, r.client, applicationVersion)
+	if err != nil {
+		return ctrl.Result{}, fmt.Errorf("failed to resolve references: %w", err)
 	}
 	xapplicationVersion := facade.ApplicationVersion(applicationVersion)
 
@@ -118,8 +134,10 @@ func (r *Reconciler[A, V, T]) Reconcile(ctx context.Context, request ctrl.Reques
 			xapplicationVersion.Status.SetCondition(ConditionReady, metav1.ConditionFalse, ReadyReasonError, util.Capitalize(err.Error()))
 		}
 
-		if xapplicationVersion.Status.GetCondition(ConditionReady).Status == metav1.ConditionTrue || err != nil {
-			r.backoff.Forget(request)
+		for _, condType := range []string{ConditionReady, ConditionDeleting} {
+			if cond := xapplicationVersion.Status.GetCondition(condType); cond == nil || cond.Status == metav1.ConditionTrue || err != nil {
+				r.backoffs[condType].Forget(request)
+			}
 		}
 
 		if skipStatusUpdate {
@@ -149,7 +167,6 @@ func (r *Reconciler[A, V, T]) Reconcile(ctx context.Context, request ctrl.Reques
 
 	inventory := xapplicationVersion.Status.GetInventory()
 	ownerId := fmt.Sprintf("%s/%s/%s/%s", r.applicationVersionGvk.Group, r.applicationVersionGvk.Kind, applicationVersion.GetNamespace(), applicationVersion.GetName())
-	applicationVersionDigest := "xxx"
 
 	if applicationVersion.GetDeletionTimestamp().IsZero() {
 		// TODO: all versions must be guaranteed to be a valid semver string
@@ -174,12 +191,60 @@ func (r *Reconciler[A, V, T]) Reconcile(ctx context.Context, request ctrl.Reques
 			return ctrl.Result{}, fmt.Errorf("failed to apply dependents: %w", err)
 		} else if !ok {
 			xapplicationVersion.Status.SetCondition(ConditionReady, metav1.ConditionFalse, ReadyReasonDependentsNotReady, "Waiting for dependents to be ready")
-			return ctrl.Result{RequeueAfter: r.backoff.Next(request, applicationVersionDigest, ConditionReady, ReadyReasonDependentsNotReady)}, nil
+			return ctrl.Result{RequeueAfter: r.backoffs[ConditionReady].Next(request, applicationVersionDigest, ReadyReasonDependentsNotReady)}, nil
 		}
 
 		xapplicationVersion.Status.SetCondition(ConditionReady, metav1.ConditionTrue, ReadyReasonReady, "All dependents are ready")
-		return ctrl.Result{RequeueAfter: requeueInterval}, nil
+		return ctrl.Result{RequeueAfter: requeueIntervalWhenReady}, nil
 	} else {
+		if currentApplicationVersionRef := xapplication.Status.GetCurrentApplicationVersion(); currentApplicationVersionRef != nil &&
+			currentApplicationVersionRef.Name == applicationVersion.GetName() {
+			xapplicationVersion.Status.SetCondition(ConditionReady, metav1.ConditionFalse, ReadyReasonDeletionBlocked, "Deletion blocked because this application version is current for its application")
+			return ctrl.Result{RequeueAfter: requeueIntervalWhenDeletionBlocked}, nil
+		}
+		tenantList, err := util.NewList[T](r.client.Scheme())
+		if err != nil {
+			return ctrl.Result{}, fmt.Errorf("failed to allocate tenant list: %w", err)
+		}
+		if err := r.client.List(ctx, tenantList,
+			ctrlclient.InNamespace(applicationVersion.GetNamespace()),
+			ctrlclient.MatchingFields{"status.currentApplicationVersion.name": applicationVersion.GetName()},
+			ctrlclient.Limit(1),
+		); err != nil {
+			return ctrl.Result{}, fmt.Errorf("failed to list tenants: %w", err)
+		}
+		tenants, err := util.ExtractList[T](tenantList)
+		if err != nil {
+			return ctrl.Result{}, fmt.Errorf("failed to extract tenants from list: %w", err)
+		}
+		if len(tenants) > 0 {
+			xapplicationVersion.Status.SetCondition(ConditionReady, metav1.ConditionFalse, ReadyReasonDeletionBlocked, "Deletion blocked because this application version is used by at least one tenant")
+			return ctrl.Result{RequeueAfter: requeueIntervalWhenDeletionBlocked}, nil
+		}
+
+		if xapplicationVersion.Status.AddCondition(ConditionDeleting, metav1.ConditionTrue, DeletingReasonDeletingDependents, "Waiting for dependents to be gone") {
+			xapplicationVersion.Status.SetCondition(ConditionReady, metav1.ConditionFalse, ReadyReasonDeleting, "Deleting tenant")
+			return ctrl.Result{RequeueAfter: immediately}, nil
+		}
+
+		switch xapplicationVersion.Status.GetCondition(ConditionDeleting).Reason {
+		case DeletingReasonDeletingDependents:
+			if ok, err := r.dependentsReconciler.Delete(ctx, inventory, ownerId); err != nil {
+				return ctrl.Result{}, fmt.Errorf("failed to delete dependents: %w", err)
+			} else if !ok {
+				xapplicationVersion.Status.SetCondition(ConditionReady, metav1.ConditionFalse, ReadyReasonDeleting, "Deleting dependents")
+				return ctrl.Result{RequeueAfter: r.backoffs[ConditionDeleting].Next(request, applicationVersionDigest, DeletingReasonDeletingDependents)}, nil
+			}
+			xapplicationVersion.Status.SetCondition(ConditionDeleting, metav1.ConditionTrue, DeletingReasonDeleted, "Deletion completed")
+			return ctrl.Result{RequeueAfter: immediately}, nil
+		case DeletingReasonDeleted:
+			if controllerutil.RemoveFinalizer(applicationVersion, r.finalizer) {
+				if err := r.client.Update(ctx, applicationVersion); err != nil {
+					return ctrl.Result{}, fmt.Errorf("failed to update finalizers: %w", err)
+				}
+				skipStatusUpdate = true
+			}
+		}
 		return ctrl.Result{}, nil
 	}
 }

@@ -1,5 +1,6 @@
 package types
 
 const (
-	ConditionReady = "Ready"
+	ConditionReady    = "Ready"
+	ConditionDeleting = "Deleting"
 )

@@ -1,5 +1,8 @@
 package application
 
+// xxx: cleanup?
+
+/*
 import (
 	"context"
 	"fmt"
@@ -15,15 +18,16 @@ import (
 	ctrlreconcile "sigs.k8s.io/controller-runtime/pkg/reconcile"
 )
 
-// xxx: still needed?
 type enqueueWhenReady[O ctrlclient.Object] struct {
 	ctrlhandler.Funcs
 }
+*/
 
 type applicationReferrer interface {
 	GetApplicationName() string
 }
 
+/*
 func (h enqueueWhenReady[O]) Update(ctx context.Context, e ctrlevent.UpdateEvent, q workqueue.TypedRateLimitingInterface[ctrlreconcile.Request]) {
 	if util.IsNil(e.ObjectOld) {
 		panic(fmt.Sprintf("Update event has no old object for update: %v", e))
@@ -44,3 +48,4 @@ func (h enqueueWhenReady[O]) Update(ctx context.Context, e ctrlevent.UpdateEvent
 		}})
 	}
 }
+*/

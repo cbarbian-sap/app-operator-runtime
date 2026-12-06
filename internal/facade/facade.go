@@ -21,6 +21,14 @@ func New[Spec any, Status any](obj ctrlclient.Object) Facade[Spec, Status] {
 	}
 }
 
+func (f Facade[Spec, Status]) GetSpec() Spec {
+	return f.Spec
+}
+
+func (f Facade[Spec, Status]) GetStatus() Status {
+	return f.Status
+}
+
 type HavingStatusFacade[Spec any] struct {
 	Facade[Spec, types.Status]
 }
