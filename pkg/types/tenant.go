@@ -28,6 +28,7 @@ type TenantStatus interface {
 }
 
 const (
+	// TODO: xxx: rename to something more meaningful (e.g. TenantChanged or ...)
 	EventConfigChanged             = "ConfigChanged"
 	EventApplicationVersionChanged = "ApplicationVersionChanged"
 )

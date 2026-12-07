@@ -297,12 +297,12 @@ func (r *Reconciler[A, V, T]) SetupWithManagerAndBuilder(mgr ctrl.Manager, blder
 	if gvk, err := ctrlapiutil.GVKForObject(v, clnt.Scheme()); err == nil {
 		r.applicationVersionGvk = gvk
 	} else {
-		return fmt.Errorf("failed to get GVK for application: %w", err)
+		return fmt.Errorf("failed to get GVK for application version: %w", err)
 	}
 	if gvk, err := ctrlapiutil.GVKForObject(t, clnt.Scheme()); err == nil {
 		r.tenantGvk = gvk
 	} else {
-		return fmt.Errorf("failed to get GVK for application: %w", err)
+		return fmt.Errorf("failed to get GVK for tenant: %w", err)
 	}
 
 	return blder.
