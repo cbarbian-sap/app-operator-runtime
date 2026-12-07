@@ -13,7 +13,6 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	apitypes "k8s.io/apimachinery/pkg/types"
-	"sigs.k8s.io/controller-runtime/pkg/client"
 	ctrlclient "sigs.k8s.io/controller-runtime/pkg/client"
 )
 
@@ -40,9 +39,9 @@ type SecretReference struct {
 	loaded bool              `json:"-"`
 }
 
-var _ Reference[client.Object] = &SecretReference{}
+var _ Reference[ctrlclient.Object] = &SecretReference{}
 
-func (r *SecretReference) Load(ctx context.Context, clnt client.Client, referrer client.Object, tag reflect.StructTag) error {
+func (r *SecretReference) Load(ctx context.Context, clnt ctrlclient.Client, referrer ctrlclient.Object, tag reflect.StructTag) error {
 	if r.loaded {
 		panic("reference already loaded")
 	}
@@ -92,9 +91,9 @@ type SecretKeyReference struct {
 	loaded bool   `json:"-"`
 }
 
-var _ Reference[client.Object] = &SecretKeyReference{}
+var _ Reference[ctrlclient.Object] = &SecretKeyReference{}
 
-func (r *SecretKeyReference) Load(ctx context.Context, clnt client.Client, referrer client.Object, tag reflect.StructTag) error {
+func (r *SecretKeyReference) Load(ctx context.Context, clnt ctrlclient.Client, referrer ctrlclient.Object, tag reflect.StructTag) error {
 	if r.loaded {
 		panic("reference already loaded")
 	}

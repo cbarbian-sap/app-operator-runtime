@@ -24,5 +24,5 @@ type TenantStatus interface {
 }
 
 type TenantGenerator[A Application, V ApplicationVersion, T Tenant] interface {
-	Generate(application A, applicationVersions map[string]V, tenant T) ([]ctrlclient.Object, error)
+	Generate(application A, applicationVersion V, tenant T) ([]ctrlclient.Object, error)
 }

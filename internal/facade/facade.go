@@ -13,6 +13,10 @@ type Facade[Spec any, Status any] struct {
 	Status Status
 }
 
+// note: all of Object, Spec and Status are pointers; Object, because types implementing ctrlclient.Object are points,
+// and Spec and Status are, because the util.GetSpec() and util.GetStatus() methods return pointers;
+// therefore, Facade is not bigger than 16 (size of an interface variable) + (8..16) + (8..16) bytes (size of a pointer or interface variable),
+// overall not bigger than 48 bytes
 func New[Spec any, Status any](obj ctrlclient.Object) Facade[Spec, Status] {
 	return Facade[Spec, Status]{
 		Object: obj,

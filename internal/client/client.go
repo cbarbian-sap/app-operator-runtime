@@ -12,7 +12,7 @@ import (
 	"k8s.io/client-go/rest"
 	"k8s.io/client-go/tools/events"
 	ctrlclient "sigs.k8s.io/controller-runtime/pkg/client"
-	"sigs.k8s.io/controller-runtime/pkg/recorder"
+	ctrlrecorder "sigs.k8s.io/controller-runtime/pkg/recorder"
 )
 
 func New(name string, config *rest.Config, schemeBuilder cortypes.SchemeBuilder, fieldOwner string) (corcluster.Client, error) {
@@ -47,7 +47,7 @@ func New(name string, config *rest.Config, schemeBuilder cortypes.SchemeBuilder,
 	// note: NewRecorder() currently returns an events.EventRecorderLogger which includes events.EventRecorder,
 	// but not events.AnnotatedEventRecorder; however looking at the implementation reveals that it actually
 	// returns an object including both (at least as of now); so the below cast is safe
-	eventRecorder := eventBroadcaster.NewRecorder(scheme, name).(recorder.EventRecorder)
+	eventRecorder := eventBroadcaster.NewRecorder(scheme, name).(ctrlrecorder.EventRecorder)
 
 	return corcluster.NewClient(
 		ctrlClient,
