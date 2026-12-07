@@ -38,13 +38,13 @@ const (
 )
 
 const (
-	ReadyReasonReady                     = "Ready"
-	ReadyReasonDependentsNotReady        = "DependentsNotReady"
-	ReadyReasonBumpingApplicationVersion = "BumpingApplicationVersion"
-	ReadyReasonNoApplicationVersion      = "NoApplicationVersion"
-	ReadyReasonDeleting                  = "Deleting"
-	ReadyReasonError                     = "Error"
-	ReadyReasonUnknown                   = "Unknown"
+	ReadyReasonReady                = "Ready"
+	ReadyReasonDependentsNotReady   = "DependentsNotReady"
+	ReadyReasonBumpingRevision      = "BumpingRevision"
+	ReadyReasonNoApplicationVersion = "NoApplicationVersion"
+	ReadyReasonDeleting             = "Deleting"
+	ReadyReasonError                = "Error"
+	ReadyReasonUnknown              = "Unknown"
 
 	DeletingReasonDeletingDependents = "DeletingDependents"
 	DeletingReasonRunningHooks       = "RunningHooks"
@@ -250,6 +250,13 @@ func (r *Reconciler[A, V, T]) Reconcile(ctx context.Context, request ctrl.Reques
 			}
 		}
 
+		var events []string
+
+		if tenantDigest != xtenant.Status.GetObservedDigest() {
+			events = append(events, types.EventConfigChanged)
+			xtenant.Status.SetObservedDigest(tenantDigest)
+		}
+
 		if processingApplicationVersionRef != nil {
 			currentApplicationVersionRef = processingApplicationVersionRef
 			xtenant.Status.SetCurrentApplicationVersion(currentApplicationVersionRef)
@@ -261,7 +268,12 @@ func (r *Reconciler[A, V, T]) Reconcile(ctx context.Context, request ctrl.Reques
 			xtenant.Status.SetProcessingApplicationVersion(processingApplicationVersionRef)
 			nextApplicationVersionRef = nil
 			xtenant.Status.SetNextApplicationVersion(nextApplicationVersionRef)
-			xtenant.Status.SetCondition(ConditionReady, metav1.ConditionFalse, ReadyReasonBumpingApplicationVersion, "Processing next application version")
+			events = append(events, types.EventApplicationVersionChanged)
+		}
+		if len(events) > 0 {
+			xtenant.Status.SetRevision(xtenant.Status.GetRevision() + 1)
+			xtenant.Status.SetEvents(events)
+			xtenant.Status.SetCondition(ConditionReady, metav1.ConditionFalse, ReadyReasonBumpingRevision, "Processing next revision")
 			return ctrl.Result{RequeueAfter: immediately}, nil
 		}
 		if currentApplicationVersionRef == nil {

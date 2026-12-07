@@ -24,6 +24,8 @@ type TenantStatus struct {
 	CurrentApplicationVersion    *types.Version `json:"currentApplicationVersion,omitempty"`
 	ProcessingApplicationVersion *types.Version `json:"processingApplicationVersion,omitempty"`
 	NextApplicationVersion       *types.Version `json:"nextApplicationVersion,omitempty"`
+	Revision                     int64          `json:"revision,omitempty"`
+	Events                       []string       `json:"events,omitempty"`
 }
 
 var _ types.TenantStatus = &TenantStatus{}
@@ -50,4 +52,20 @@ func (s *TenantStatus) GetNextApplicationVersion() *types.Version {
 
 func (s *TenantStatus) SetNextApplicationVersion(version *types.Version) {
 	s.NextApplicationVersion = version
+}
+
+func (s *TenantStatus) GetRevision() int64 {
+	return s.Revision
+}
+
+func (s *TenantStatus) SetRevision(revision int64) {
+	s.Revision = revision
+}
+
+func (s *TenantStatus) GetEvents() []string {
+	return s.Events
+}
+
+func (s *TenantStatus) SetEvents(events []string) {
+	s.Events = events
 }

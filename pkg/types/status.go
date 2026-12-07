@@ -11,6 +11,8 @@ import (
 type Status interface {
 	GetObservedGeneration() int64
 	SetObservedGeneration(observedGeneration int64)
+	GetObservedDigest() string
+	SetObservedDigest(observedDigest string)
 	EachCondition() iter.Seq[*metav1.Condition]
 	GetCondition(conditionType string) *metav1.Condition
 	SetCondition(conditionType string, status metav1.ConditionStatus, reason string, message string)

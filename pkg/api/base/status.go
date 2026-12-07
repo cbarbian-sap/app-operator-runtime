@@ -11,6 +11,7 @@ import (
 
 type Status struct {
 	ObservedGeneration int64                          `json:"observedGeneration"`
+	ObservedDigest     string                         `json:"observedDigest,omitempty"`
 	Conditions         []metav1.Condition             `json:"conditions,omitempty"`
 	Inventory          []*correconciler.InventoryItem `json:"inventory,omitempty"`
 }
@@ -23,6 +24,14 @@ func (s *Status) GetObservedGeneration() int64 {
 
 func (s *Status) SetObservedGeneration(generation int64) {
 	s.ObservedGeneration = generation
+}
+
+func (s *Status) GetObservedDigest() string {
+	return s.ObservedDigest
+}
+
+func (s *Status) SetObservedDigest(observedDigest string) {
+	s.ObservedDigest = observedDigest
 }
 
 func (s *Status) EachCondition() iter.Seq[*metav1.Condition] {

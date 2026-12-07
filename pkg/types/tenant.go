@@ -21,7 +21,16 @@ type TenantStatus interface {
 	SetProcessingApplicationVersion(version *Version)
 	GetNextApplicationVersion() *Version
 	SetNextApplicationVersion(version *Version)
+	GetRevision() int64
+	SetRevision(revision int64)
+	GetEvents() []string
+	SetEvents(events []string)
 }
+
+const (
+	EventConfigChanged             = "ConfigChanged"
+	EventApplicationVersionChanged = "ApplicationVersionChanged"
+)
 
 type TenantGenerator[A Application, V ApplicationVersion, T Tenant] interface {
 	Generate(application A, applicationVersion V, tenant T) ([]ctrlclient.Object, error)

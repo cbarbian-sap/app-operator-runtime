@@ -197,6 +197,7 @@ func (r *Reconciler[A, V, T]) Reconcile(ctx context.Context, request ctrl.Reques
 			return ctrl.Result{RequeueAfter: r.backoffs[ConditionReady].Next(request, applicationVersionDigest, ReadyReasonDependentsNotReady)}, nil
 		}
 
+		xapplicationVersion.Status.SetObservedDigest(applicationVersionDigest)
 		xapplicationVersion.Status.SetCondition(ConditionReady, metav1.ConditionTrue, ReadyReasonReady, "All dependents are ready")
 		return ctrl.Result{RequeueAfter: requeueIntervalWhenReady}, nil
 	} else {
