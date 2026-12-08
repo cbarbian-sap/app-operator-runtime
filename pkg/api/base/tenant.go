@@ -25,7 +25,8 @@ type TenantStatus struct {
 	ProcessingApplicationVersion *types.Version `json:"processingApplicationVersion,omitempty"`
 	NextApplicationVersion       *types.Version `json:"nextApplicationVersion,omitempty"`
 	Revision                     int64          `json:"revision,omitempty"`
-	Events                       []string       `json:"events,omitempty"`
+	// +kube
+	Events []string `json:"events,omitempty"`
 }
 
 var _ types.TenantStatus = &TenantStatus{}

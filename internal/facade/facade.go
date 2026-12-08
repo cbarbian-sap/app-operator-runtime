@@ -88,3 +88,17 @@ func Tenant(obj ctrlclient.Object) TenantFacade {
 func (t TenantFacade) IsReady() bool {
 	return isReady(t, t.Status)
 }
+
+type TenantOperationFacade struct {
+	Facade[types.TenantOperationSpec, types.TenantOperationStatus]
+}
+
+func TenantOperation(obj ctrlclient.Object) TenantOperationFacade {
+	return TenantOperationFacade{
+		Facade: New[types.TenantOperationSpec, types.TenantOperationStatus](obj),
+	}
+}
+
+func (t TenantOperationFacade) IsReady() bool {
+	return isReady(t, t.Status)
+}

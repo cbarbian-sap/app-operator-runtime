@@ -268,7 +268,7 @@ func (r *Reconciler[A, V, T]) SetupWithManagerAndBuilder(mgr ctrl.Manager, blder
 		return fmt.Errorf("failed to create client: %w", err)
 	}
 
-	dependentsClient, err := client.New(dependentsClientName, r.config, nil, dependentsFieldOwner)
+	dependentsClient, err := client.New(dependentsClientName, r.config, r.schemeBuilder, dependentsFieldOwner)
 	if err != nil {
 		return fmt.Errorf("failed to create dependents client: %w", err)
 	}
