@@ -7,7 +7,7 @@ import (
 
 	"github.com/sap/app-operator-runtime/internal/util"
 	"github.com/sap/app-operator-runtime/internal/walk"
-	"github.com/sap/app-operator-runtime/pkg/types"
+	basetypes "github.com/sap/app-operator-runtime/pkg/base/types"
 
 	ctrlclient "sigs.k8s.io/controller-runtime/pkg/client"
 )
@@ -23,7 +23,7 @@ func ResolveReferences[T ctrlclient.Object](ctx context.Context, clnt ctrlclient
 		// note: this Must() is ok because marshalling []string should always work
 		rawPath := util.Must(json.Marshal(path))
 		switch r := x.(type) {
-		case types.Reference[T]:
+		case basetypes.Reference[T]:
 			if r == nil || util.IsNil(r) {
 				return nil
 			}
