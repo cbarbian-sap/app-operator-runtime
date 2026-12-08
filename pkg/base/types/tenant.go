@@ -33,6 +33,6 @@ const (
 	EventApplicationVersionChanged = "ApplicationVersionChanged"
 )
 
-type TenantGenerator[A Application, V ApplicationVersion, T Tenant] interface {
+type TenantGenerator[A Application, V ApplicationVersion, T Tenant, O TenantOperation] interface {
 	Generate(application A, applicationVersion V, tenant T) ([]ctrlclient.Object, error)
 }

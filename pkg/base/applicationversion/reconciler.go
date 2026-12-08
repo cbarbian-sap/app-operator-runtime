@@ -144,6 +144,7 @@ func (r *Reconciler[A, V, T]) Reconcile(ctx context.Context, request ctrl.Reques
 		}
 
 		if updateErr := r.client.Status().Update(ctx, applicationVersion); updateErr != nil {
+			result = ctrl.Result{}
 			err = errors.Join(err, fmt.Errorf("failed to update status: %w", updateErr))
 		}
 	}()

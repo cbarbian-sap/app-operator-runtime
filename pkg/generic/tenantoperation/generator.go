@@ -15,6 +15,10 @@ func NewGenerator[A generictypes.Application, V generictypes.ApplicationVersion,
 }
 
 func (g *generatorImpl[A, V, T, O]) Generate(application A, applicationVersion V, tenant T, tenantOperation O) ([]ctrlclient.Object, error) {
+	if !tenantOperation.GetDeletionTimestamp().IsZero() {
+		panic("tenant operation generator must not be called for deleted tenant operations")
+	}
+
 	// xapplication := genericfacade.Application(application)
 	// xapplicationVersion := genericfacade.ApplicationVersion(applicationVersion)
 	// xtenant := genericfacade.Tenant(tenant)

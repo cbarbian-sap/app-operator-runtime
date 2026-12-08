@@ -17,12 +17,24 @@ func (s *TenantOperationSpec) GetTenantName() string {
 	return s.TenantName
 }
 
+func (s *TenantOperationSpec) SetTenantName(name string) {
+	s.TenantName = name
+}
+
 func (s *TenantOperationSpec) GetApplicationVersionName() string {
 	return s.ApplicationVersionName
 }
 
+func (s *TenantOperationSpec) SetApplicationVersionName(name string) {
+	s.ApplicationVersionName = name
+}
+
 func (s *TenantOperationSpec) GetEvents() []string {
 	return s.Events
+}
+
+func (s *TenantOperationSpec) SetEvents(events []string) {
+	s.Events = events
 }
 
 type TenantOperationStatus struct {

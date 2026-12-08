@@ -57,7 +57,7 @@ const (
 	requeueIntervalWhenReady = 10 * time.Minute
 )
 
-type Reconciler[A basetypes.Application, V basetypes.ApplicationVersion, T basetypes.Tenant] struct {
+type Reconciler[A basetypes.Application, V basetypes.ApplicationVersion, T basetypes.Tenant, O basetypes.TenantOperation] struct {
 	name                  string
 	config                *rest.Config
 	schemeBuilder         *runtime.SchemeBuilder
@@ -66,18 +66,18 @@ type Reconciler[A basetypes.Application, V basetypes.ApplicationVersion, T baset
 	applicationGvk        schema.GroupVersionKind
 	applicationVersionGvk schema.GroupVersionKind
 	tenantGvk             schema.GroupVersionKind
-	dependentsGenerator   basetypes.TenantGenerator[A, V, T]
+	dependentsGenerator   basetypes.TenantGenerator[A, V, T, O]
 	dependentsReconciler  *correconciler.Reconciler
 	backoffs              map[string]*backoff.Backoff
 }
 
-func NewReconciler[A basetypes.Application, V basetypes.ApplicationVersion, T basetypes.Tenant](
+func NewReconciler[A basetypes.Application, V basetypes.ApplicationVersion, T basetypes.Tenant, O basetypes.TenantOperation](
 	name string,
 	config *rest.Config,
 	schemeBuilder *runtime.SchemeBuilder,
-	dependentsGenerator basetypes.TenantGenerator[A, V, T],
-) *Reconciler[A, V, T] {
-	return &Reconciler[A, V, T]{
+	dependentsGenerator basetypes.TenantGenerator[A, V, T, O],
+) *Reconciler[A, V, T, O] {
+	return &Reconciler[A, V, T, O]{
 		name:                name,
 		config:              config,
 		schemeBuilder:       schemeBuilder,
@@ -89,7 +89,7 @@ func NewReconciler[A basetypes.Application, V basetypes.ApplicationVersion, T ba
 	}
 }
 
-func (r *Reconciler[A, V, T]) Reconcile(ctx context.Context, request ctrl.Request) (result ctrl.Result, err error) {
+func (r *Reconciler[A, V, T, O]) Reconcile(ctx context.Context, request ctrl.Request) (result ctrl.Result, err error) {
 	log := ctrllog.FromContext(ctx)
 	log.V(1).Info("running reconcile")
 
@@ -146,6 +146,7 @@ func (r *Reconciler[A, V, T]) Reconcile(ctx context.Context, request ctrl.Reques
 		}
 
 		if updateErr := r.client.Status().Update(ctx, tenant); updateErr != nil {
+			result = ctrl.Result{}
 			err = errors.Join(err, fmt.Errorf("failed to update status: %w", updateErr))
 		}
 	}()
@@ -346,7 +347,7 @@ func (r *Reconciler[A, V, T]) Reconcile(ctx context.Context, request ctrl.Reques
 	}
 }
 
-func (r *Reconciler[A, V, T]) SetupWithManagerAndBuilder(mgr ctrl.Manager, blder *ctrl.Builder) error {
+func (r *Reconciler[A, V, T, O]) SetupWithManagerAndBuilder(mgr ctrl.Manager, blder *ctrl.Builder) error {
 	// TODO: use better names
 	clientName := r.name
 	fieldOwner := r.name
@@ -410,13 +411,13 @@ func (r *Reconciler[A, V, T]) SetupWithManagerAndBuilder(mgr ctrl.Manager, blder
 		Complete(r)
 }
 
-func (r *Reconciler[A, V, T]) SetupWithManagerAndOptions(mgr ctrl.Manager, options ctrlcontroller.Options) error {
+func (r *Reconciler[A, V, T, O]) SetupWithManagerAndOptions(mgr ctrl.Manager, options ctrlcontroller.Options) error {
 	return r.SetupWithManagerAndBuilder(mgr,
 		ctrl.NewControllerManagedBy(mgr).Named(r.name).WithOptions(options),
 	)
 }
 
-func (r *Reconciler[A, V, T]) SetupWithManager(mgr ctrl.Manager) error {
+func (r *Reconciler[A, V, T, O]) SetupWithManager(mgr ctrl.Manager) error {
 	return r.SetupWithManagerAndOptions(mgr,
 		ctrlcontroller.Options{
 			MaxConcurrentReconciles: 5,

@@ -30,10 +30,10 @@ type applicationReferrer interface {
 /*
 func (h enqueueWhenReady[O]) Update(ctx context.Context, e ctrlevent.UpdateEvent, q workqueue.TypedRateLimitingInterface[ctrlreconcile.Request]) {
 	if util.IsNil(e.ObjectOld) {
-		panic(fmt.Sprintf("Update event has no old object for update: %v", e))
+		panic(fmt.Sprintf("update event has no old object for update: %v", e))
 	}
 	if util.IsNil(e.ObjectNew) {
-		panic(fmt.Sprintf("Update event has no new object for update: %v", e))
+		panic(fmt.Sprintf("update event has no new object for update: %v", e))
 	}
 
 	oldObject := e.ObjectOld.(O)

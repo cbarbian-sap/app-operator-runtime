@@ -143,6 +143,7 @@ func (r *Reconciler[A, V, T, O]) Reconcile(ctx context.Context, request ctrl.Req
 		}
 
 		if updateErr := r.client.Status().Update(ctx, tenantOperation); updateErr != nil {
+			result = ctrl.Result{}
 			err = errors.Join(err, fmt.Errorf("failed to update status: %w", updateErr))
 		}
 	}()
@@ -156,31 +157,31 @@ func (r *Reconciler[A, V, T, O]) Reconcile(ctx context.Context, request ctrl.Req
 		}
 	}
 
-	tenantName := xtenantOperation.Spec.GetTenantName()
-	tenant := util.New[T]()
-	if err := r.client.Get(ctx, ctrlclient.ObjectKey{Namespace: tenantOperation.GetNamespace(), Name: tenantName}, tenant); err != nil {
-		return ctrl.Result{}, fmt.Errorf("failed to get tenant: %w", err)
-	}
-	// xtenant := basefacade.Tenant(tenant)
-
-	applicationVersionName := xtenantOperation.Spec.GetApplicationVersionName()
-	applicationVersion := util.New[V]()
-	if err := r.client.Get(ctx, ctrlclient.ObjectKey{Namespace: tenantOperation.GetNamespace(), Name: applicationVersionName}, applicationVersion); err != nil {
-		return ctrl.Result{}, fmt.Errorf("failed to get application version: %w", err)
-	}
-	xapplicationVersion := basefacade.ApplicationVersion(applicationVersion)
-
-	applicationName := xapplicationVersion.Spec.GetApplicationName()
-	application := util.New[A]()
-	if err := r.client.Get(ctx, ctrlclient.ObjectKey{Namespace: tenantOperation.GetNamespace(), Name: applicationName}, application); err != nil {
-		return ctrl.Result{}, fmt.Errorf("failed to get application: %w", err)
-	}
-	// xapplication := basefacade.Application(application)
-
 	inventory := xtenantOperation.Status.GetInventory()
 	ownerId := fmt.Sprintf("%s/%s/%s/%s", r.applicationVersionGvk.Group, r.applicationVersionGvk.Kind, tenantOperation.GetNamespace(), tenantOperation.GetName())
 
 	if tenantOperation.GetDeletionTimestamp().IsZero() {
+		tenantName := xtenantOperation.Spec.GetTenantName()
+		tenant := util.New[T]()
+		if err := r.client.Get(ctx, ctrlclient.ObjectKey{Namespace: tenantOperation.GetNamespace(), Name: tenantName}, tenant); err != nil {
+			return ctrl.Result{}, fmt.Errorf("failed to get tenant: %w", err)
+		}
+		// xtenant := basefacade.Tenant(tenant)
+
+		applicationVersionName := xtenantOperation.Spec.GetApplicationVersionName()
+		applicationVersion := util.New[V]()
+		if err := r.client.Get(ctx, ctrlclient.ObjectKey{Namespace: tenantOperation.GetNamespace(), Name: applicationVersionName}, applicationVersion); err != nil {
+			return ctrl.Result{}, fmt.Errorf("failed to get application version: %w", err)
+		}
+		xapplicationVersion := basefacade.ApplicationVersion(applicationVersion)
+
+		applicationName := xapplicationVersion.Spec.GetApplicationName()
+		application := util.New[A]()
+		if err := r.client.Get(ctx, ctrlclient.ObjectKey{Namespace: tenantOperation.GetNamespace(), Name: applicationName}, application); err != nil {
+			return ctrl.Result{}, fmt.Errorf("failed to get application: %w", err)
+		}
+		// xapplication := basefacade.Application(application)
+
 		dependents, err := r.dependentsGenerator.Generate(application, applicationVersion, tenant, tenantOperation)
 		if err != nil {
 			return ctrl.Result{}, fmt.Errorf("failed to generate dependents: %w", err)

@@ -10,8 +10,11 @@ type TenantOperation interface {
 
 type TenantOperationSpec interface {
 	GetTenantName() string
+	SetTenantName(name string)
 	GetApplicationVersionName() string
+	SetApplicationVersionName(name string)
 	GetEvents() []string
+	SetEvents(events []string)
 }
 
 type TenantOperationStatus interface {

@@ -21,6 +21,10 @@ func NewGenerator[A generictypes.Application, V generictypes.ApplicationVersion]
 }
 
 func (g *generatorImpl[A, V]) Generate(application A, applicationVersion V) ([]ctrlclient.Object, error) {
+	if !applicationVersion.GetDeletionTimestamp().IsZero() {
+		panic("application version generator must not be called for deleted application versions")
+	}
+
 	// xapplication := genericfacade.Application(application)
 	xapplicationVersion := genericfacade.ApplicationVersion(applicationVersion)
 
