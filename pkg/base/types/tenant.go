@@ -11,6 +11,7 @@ type Tenant interface {
 }
 
 type TenantSpec interface {
+	GetResources() *ResourceDetails
 	coretypes.TenantSpec
 }
 

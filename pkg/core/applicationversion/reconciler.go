@@ -16,6 +16,7 @@ import (
 	corcluster "github.com/sap/component-operator-runtime/pkg/cluster"
 	correconciler "github.com/sap/component-operator-runtime/pkg/reconciler"
 
+	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -53,6 +54,10 @@ const (
 	immediately                        = time.Millisecond
 	requeueIntervalWhenReady           = 10 * time.Minute
 	requeueIntervalWhenDeletionBlocked = 1 * time.Minute
+)
+
+const (
+	actionReconcile = "Reconcile"
 )
 
 type Reconciler[A coretypes.Application, V coretypes.ApplicationVersion, T coretypes.Tenant] struct {
@@ -137,6 +142,13 @@ func (r *Reconciler[A, V, T]) Reconcile(ctx context.Context, request ctrl.Reques
 			if cond := xapplicationVersion.Status.GetCondition(condType); cond == nil || cond.Status == metav1.ConditionTrue || err != nil {
 				backoff.Forget(request)
 			}
+		}
+
+		readyCond := xapplicationVersion.Status.GetCondition(ConditionReady)
+		if err != nil {
+			r.client.EventRecorder().Eventf(applicationVersion, nil, corev1.EventTypeWarning, readyCond.Reason, actionReconcile, "%s", readyCond.Message)
+		} else {
+			r.client.EventRecorder().Eventf(applicationVersion, nil, corev1.EventTypeNormal, readyCond.Reason, actionReconcile, "%s", readyCond.Message)
 		}
 
 		if skipStatusUpdate {

@@ -7,9 +7,14 @@ import (
 
 type TenantSpec struct {
 	core.TenantSpec `json:",inline"`
+	Resources       *basetypes.ResourceDetails `json:"resources,omitempty"`
 }
 
 var _ basetypes.TenantSpec = &TenantSpec{}
+
+func (t *TenantSpec) GetResources() *basetypes.ResourceDetails {
+	return t.Resources
+}
 
 type TenantStatus struct {
 	core.TenantStatus `json:",inline"`

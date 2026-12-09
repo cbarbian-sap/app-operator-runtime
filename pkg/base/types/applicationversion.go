@@ -13,6 +13,7 @@ type ApplicationVersion interface {
 
 type ApplicationVersionSpec interface {
 	coretypes.ApplicationVersionSpec
+	GetResources() *ResourceDetails
 	GetWorkloads() []WorkloadDetails
 	GetTenantOperations() []TenantOperationDetails
 	GetContentDeployments() []ContentDeploymentDetails
@@ -32,7 +33,9 @@ type WorkloadDetails struct {
 	// Extra annotations for the workload's dependents
 	Annotations map[string]string `json:"annotations,omitempty"`
 	// Definition of a deployment
-	Deployment *DeploymentTemplate `json:"deployment,omitempty"`
+	Deployment *DeploymentDetails `json:"deployment,omitempty"`
+	// Template for additional dependents
+	Template string `json:"template,omitempty"`
 }
 
 // +kubebuilder:object:generate=true
@@ -49,7 +52,9 @@ type TenantOperationDetails struct {
 	// Whether to continue executing subsequent operations if this one fails
 	ContinueOnFailure bool `json:"continueOnFailure,omitempty"`
 	// Definition of a job
-	Job *JobTemplate `json:"job,omitempty"`
+	Job *JobDetails `json:"job,omitempty"`
+	// Template for additional dependents
+	Template string `json:"template,omitempty"`
 }
 
 // +kubebuilder:object:generate=true
@@ -62,11 +67,13 @@ type ContentDeploymentDetails struct {
 	// Extra annotations for the content deployment's dependents
 	Annotations map[string]string `json:"annotations,omitempty"`
 	// Definition of a job
-	Job *JobTemplate `json:"job,omitempty"`
+	Job *JobDetails `json:"job,omitempty"`
+	// Template for additional dependents
+	Template string `json:"template,omitempty"`
 }
 
 // +kubebuilder:object:generate=true
-type DeploymentTemplate = smev1alpha2.DeploymentDetails
+type DeploymentDetails = smev1alpha2.DeploymentDetails
 
 // +kubebuilder:object:generate=true
-type JobTemplate = smev1alpha2.JobDetails
+type JobDetails = smev1alpha2.JobDetails

@@ -7,9 +7,14 @@ import (
 
 type ApplicationSpec struct {
 	core.ApplicationSpec `json:",inline"`
+	Resources            *basetypes.ResourceDetails `json:"resources,omitempty"`
 }
 
 var _ basetypes.ApplicationSpec = &ApplicationSpec{}
+
+func (a *ApplicationSpec) GetResources() *basetypes.ResourceDetails {
+	return a.Resources
+}
 
 type ApplicationStatus struct {
 	core.ApplicationStatus `json:",inline"`

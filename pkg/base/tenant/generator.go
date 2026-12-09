@@ -1,10 +1,14 @@
 package tenant
 
 import (
+	"fmt"
+
 	basefacade "github.com/sap/app-operator-runtime/internal/facade/base"
+	"github.com/sap/app-operator-runtime/internal/template"
 	"github.com/sap/app-operator-runtime/internal/util"
 	basetypes "github.com/sap/app-operator-runtime/pkg/base/types"
 	coretypes "github.com/sap/app-operator-runtime/pkg/core/types"
+	"k8s.io/apimachinery/pkg/runtime"
 
 	ctrlclient "sigs.k8s.io/controller-runtime/pkg/client"
 )
@@ -21,6 +25,19 @@ func (g *generatorImpl[A, V, T, O]) Generate(application A, applicationVersion V
 	// xapplicationVersion := basefacade.ApplicationVersion(applicationVersion)
 	xtenant := basefacade.Tenant(tenant)
 
+	unstructuredApplication, err := runtime.DefaultUnstructuredConverter.ToUnstructured(application)
+	if err != nil {
+		return nil, fmt.Errorf("failed to convert application to unstructured: %w", err)
+	}
+	unstructuredApplicationVersion, err := runtime.DefaultUnstructuredConverter.ToUnstructured(applicationVersion)
+	if err != nil {
+		return nil, fmt.Errorf("failed to convert application version to unstructured: %w", err)
+	}
+	unstructuredTenant, err := runtime.DefaultUnstructuredConverter.ToUnstructured(tenant)
+	if err != nil {
+		return nil, fmt.Errorf("failed to convert tenant to unstructured: %w", err)
+	}
+
 	var objects []ctrlclient.Object
 
 	// TODO: would it be nicer to use generateName for generated tenant operation objects (currently not support by componnet-operator-runtime);
@@ -28,6 +45,17 @@ func (g *generatorImpl[A, V, T, O]) Generate(application A, applicationVersion V
 	// in case the operation gets recreated with the same name before the garbage collection occurs
 
 	if tenant.GetDeletionTimestamp().IsZero() {
+		if resources := xtenant.Spec.GetResources(); resources != nil && resources.Template != "" {
+			objs, err := template.Render(resources.Template, map[string]interface{}{
+				"application":        unstructuredApplication,
+				"applicationVersion": unstructuredApplicationVersion,
+				"tenant":             unstructuredTenant,
+			})
+			if err != nil {
+				return nil, fmt.Errorf("failed to render resources template: %w", err)
+			}
+			objects = append(objects, objs...)
+		}
 		tenantOperation := util.New[O]()
 		xtenantOperation := basefacade.TenantOperation(tenantOperation)
 		xtenantOperation.SetNamespace(tenant.GetNamespace())

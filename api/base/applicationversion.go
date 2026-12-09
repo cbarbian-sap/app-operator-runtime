@@ -7,12 +7,17 @@ import (
 
 type ApplicationVersionSpec struct {
 	core.ApplicationVersionSpec `json:",inline"`
+	Resources                   *basetypes.ResourceDetails           `json:"resources,omitempty"`
 	Workloads                   []basetypes.WorkloadDetails          `json:"workloads,omitempty"`
 	TenantOperations            []basetypes.TenantOperationDetails   `json:"tenantOperations,omitempty"`
 	ContentDeployments          []basetypes.ContentDeploymentDetails `json:"contentDeployments,omitempty"`
 }
 
 var _ basetypes.ApplicationVersionSpec = &ApplicationVersionSpec{}
+
+func (v *ApplicationVersionSpec) GetResources() *basetypes.ResourceDetails {
+	return v.Resources
+}
 
 func (v *ApplicationVersionSpec) GetWorkloads() []basetypes.WorkloadDetails {
 	return v.Workloads
