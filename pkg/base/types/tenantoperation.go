@@ -1,6 +1,8 @@
 package types
 
 import (
+	coretypes "github.com/sap/app-operator-runtime/pkg/core/types"
+
 	ctrlclient "sigs.k8s.io/controller-runtime/pkg/client"
 )
 
@@ -9,18 +11,9 @@ type TenantOperation interface {
 }
 
 type TenantOperationSpec interface {
-	GetTenantName() string
-	SetTenantName(name string)
-	GetApplicationVersionName() string
-	SetApplicationVersionName(name string)
-	GetEvents() []string
-	SetEvents(events []string)
+	coretypes.TenantOperationSpec
 }
 
 type TenantOperationStatus interface {
-	Status
-}
-
-type TenantOperationGenerator[A Application, V ApplicationVersion, T Tenant, O TenantOperation] interface {
-	Generate(application A, applicationVersion V, tenant T, tenantOperation O) ([]ctrlclient.Object, error)
+	coretypes.TenantOperationStatus
 }

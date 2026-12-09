@@ -1,26 +1,33 @@
 package base
 
 import (
+	core "github.com/sap/app-operator-runtime/api/core"
 	basetypes "github.com/sap/app-operator-runtime/pkg/base/types"
 )
 
 type ApplicationVersionSpec struct {
-	ApplicationName string           `json:"applicationName"`
-	Version         basetypes.SemVer `json:"version"`
+	core.ApplicationVersionSpec `json:",inline"`
+	Workloads                   []basetypes.WorkloadDetails          `json:"workloads,omitempty"`
+	TenantOperations            []basetypes.TenantOperationDetails   `json:"tenantOperations,omitempty"`
+	ContentDeployments          []basetypes.ContentDeploymentDetails `json:"contentDeployments,omitempty"`
 }
 
 var _ basetypes.ApplicationVersionSpec = &ApplicationVersionSpec{}
 
-func (s *ApplicationVersionSpec) GetApplicationName() string {
-	return s.ApplicationName
+func (v *ApplicationVersionSpec) GetWorkloads() []basetypes.WorkloadDetails {
+	return v.Workloads
 }
 
-func (s *ApplicationVersionSpec) GetVersion() basetypes.SemVer {
-	return s.Version
+func (v *ApplicationVersionSpec) GetTenantOperations() []basetypes.TenantOperationDetails {
+	return v.TenantOperations
+}
+
+func (v *ApplicationVersionSpec) GetContentDeployments() []basetypes.ContentDeploymentDetails {
+	return v.ContentDeployments
 }
 
 type ApplicationVersionStatus struct {
-	Status `json:",inline"`
+	core.ApplicationVersionStatus `json:",inline"`
 }
 
 var _ basetypes.ApplicationVersionStatus = &ApplicationVersionStatus{}
