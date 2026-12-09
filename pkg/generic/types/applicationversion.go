@@ -13,7 +13,9 @@ type ApplicationVersion interface {
 
 type ApplicationVersionSpec interface {
 	basetypes.ApplicationVersionSpec
-	GetWorkloads() []WorkloadTemplate
+	GetWorkloads() []WorkloadDetails
+	GetTenantOperations() []TenantOperationDetails
+	GetContentDeployments() []ContentDeploymentDetails
 }
 
 type ApplicationVersionStatus interface {
@@ -21,8 +23,7 @@ type ApplicationVersionStatus interface {
 }
 
 // +kubebuilder:object:generate=true
-// +kubebuilder:validation:ExactlyOneOf=deployment;job
-type WorkloadTemplate struct {
+type WorkloadDetails struct {
 	// Name of the workload; serves as suffix of the maintained dependents
 	// +kubebuilder:validation:Pattern=^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
 	Name string `json:"name"`
@@ -32,6 +33,34 @@ type WorkloadTemplate struct {
 	Annotations map[string]string `json:"annotations,omitempty"`
 	// Definition of a deployment
 	Deployment *DeploymentTemplate `json:"deployment,omitempty"`
+}
+
+// +kubebuilder:object:generate=true
+type TenantOperationDetails struct {
+	// Name of the operation; serves as suffix of the maintained dependents
+	// +kubebuilder:validation:Pattern=^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+	Name string `json:"name"`
+	// Extra labels for the operations's dependents
+	Labels map[string]string `json:"labels,omitempty"`
+	// Extra annotations for the operation's dependents
+	Annotations map[string]string `json:"annotations,omitempty"`
+	// Events that trigger this operation
+	Events []string `json:"events,omitempty"`
+	// Whether to continue executing subsequent operations if this one fails
+	ContinueOnFailure bool `json:"continueOnFailure,omitempty"`
+	// Definition of a job
+	Job *JobTemplate `json:"job,omitempty"`
+}
+
+// +kubebuilder:object:generate=true
+type ContentDeploymentDetails struct {
+	// Name of the content deployment; serves as suffix of the maintained dependents
+	// +kubebuilder:validation:Pattern=^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+	Name string `json:"name"`
+	// Extra labels for the content deployment's dependents
+	Labels map[string]string `json:"labels,omitempty"`
+	// Extra annotations for the content deployment's dependents
+	Annotations map[string]string `json:"annotations,omitempty"`
 	// Definition of a job
 	Job *JobTemplate `json:"job,omitempty"`
 }
@@ -41,15 +70,3 @@ type DeploymentTemplate = smev1alpha2.DeploymentDetails
 
 // +kubebuilder:object:generate=true
 type JobTemplate = smev1alpha2.JobDetails
-
-// +kubebuilder:object:generate=true
-type TenantOperationReference struct {
-	WorkloadName      string   `json:"workloadName"`
-	Events            []string `json:"events,omitempty"`
-	ContinueOnFailure bool     `json:"continueOnFailure,omitempty"`
-}
-
-// +kubebuilder:object:generate=true
-type ContentDeploymentReference struct {
-	WorkloadName string `json:"workloadName"`
-}

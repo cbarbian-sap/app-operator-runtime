@@ -7,22 +7,22 @@ import (
 
 type ApplicationVersionSpec struct {
 	base.ApplicationVersionSpec `json:",inline"`
-	Workloads                   []generictypes.WorkloadTemplate           `json:"workloads,omitempty"`
-	TenantOperations            []generictypes.TenantOperationReference   `json:"tenantOperations,omitempty"`
-	ContentDeployments          []generictypes.ContentDeploymentReference `json:"contentDeployments,omitempty"`
+	Workloads                   []generictypes.WorkloadDetails          `json:"workloads,omitempty"`
+	TenantOperations            []generictypes.TenantOperationDetails   `json:"tenantOperations,omitempty"`
+	ContentDeployments          []generictypes.ContentDeploymentDetails `json:"contentDeployments,omitempty"`
 }
 
 var _ generictypes.ApplicationVersionSpec = &ApplicationVersionSpec{}
 
-func (v *ApplicationVersionSpec) GetWorkloads() []generictypes.WorkloadTemplate {
+func (v *ApplicationVersionSpec) GetWorkloads() []generictypes.WorkloadDetails {
 	return v.Workloads
 }
 
-func (v *ApplicationVersionSpec) GetTenantOperations() []generictypes.TenantOperationReference {
+func (v *ApplicationVersionSpec) GetTenantOperations() []generictypes.TenantOperationDetails {
 	return v.TenantOperations
 }
 
-func (v *ApplicationVersionSpec) GetContentDeployments() []generictypes.ContentDeploymentReference {
+func (v *ApplicationVersionSpec) GetContentDeployments() []generictypes.ContentDeploymentDetails {
 	return v.ContentDeployments
 }
 

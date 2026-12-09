@@ -25,7 +25,7 @@ type TenantStatus struct {
 	ProcessingApplicationVersion *basetypes.Version `json:"processingApplicationVersion,omitempty"`
 	NextApplicationVersion       *basetypes.Version `json:"nextApplicationVersion,omitempty"`
 	Revision                     int64              `json:"revision,omitempty"`
-	// +kube
+	// +kubebuilder:validation:MinItems=1
 	Events []string `json:"events,omitempty"`
 }
 

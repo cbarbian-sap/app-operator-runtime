@@ -46,22 +46,24 @@ func (in *ApplicationVersionSpec) DeepCopyInto(out *ApplicationVersionSpec) {
 	out.ApplicationVersionSpec = in.ApplicationVersionSpec
 	if in.Workloads != nil {
 		in, out := &in.Workloads, &out.Workloads
-		*out = make([]types.WorkloadTemplate, len(*in))
+		*out = make([]types.WorkloadDetails, len(*in))
 		for i := range *in {
 			(*in)[i].DeepCopyInto(&(*out)[i])
 		}
 	}
 	if in.TenantOperations != nil {
 		in, out := &in.TenantOperations, &out.TenantOperations
-		*out = make([]types.TenantOperationReference, len(*in))
+		*out = make([]types.TenantOperationDetails, len(*in))
 		for i := range *in {
 			(*in)[i].DeepCopyInto(&(*out)[i])
 		}
 	}
 	if in.ContentDeployments != nil {
 		in, out := &in.ContentDeployments, &out.ContentDeployments
-		*out = make([]types.ContentDeploymentReference, len(*in))
-		copy(*out, *in)
+		*out = make([]types.ContentDeploymentDetails, len(*in))
+		for i := range *in {
+			(*in)[i].DeepCopyInto(&(*out)[i])
+		}
 	}
 }
 

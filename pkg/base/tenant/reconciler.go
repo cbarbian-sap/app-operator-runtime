@@ -284,11 +284,14 @@ func (r *Reconciler[A, V, T, O]) Reconcile(ctx context.Context, request ctrl.Req
 		xtenant.Status.SetCondition(ConditionReady, metav1.ConditionTrue, ReadyReasonReady, "All dependents are ready")
 		return ctrl.Result{RequeueAfter: requeueIntervalWhenReady}, nil
 	} else {
+		xtenant.Status.SetEvents([]string{basetypes.EventDeleted})
 		if xtenant.Status.AddCondition(ConditionDeleting, metav1.ConditionTrue, DeletingReasonDeletingDependents, "Waiting for dependents to be gone") {
 			xtenant.Status.SetCondition(ConditionReady, metav1.ConditionFalse, ReadyReasonDeleting, "Deleting tenant")
 			return ctrl.Result{RequeueAfter: immediately}, nil
 		}
 
+		// TODO: xxx: we might postpone deletion of dependents to the end (after running hooks); however, this would reuqire a second
+		// inventory attribute in the status
 		switch xtenant.Status.GetCondition(ConditionDeleting).Reason {
 		case DeletingReasonDeletingDependents:
 			if ok, err := r.dependentsReconciler.Delete(ctx, inventory, ownerId); err != nil {

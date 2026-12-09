@@ -23,6 +23,10 @@ func (g *generatorImpl[A, V, T, O]) Generate(application A, applicationVersion V
 
 	var objects []ctrlclient.Object
 
+	// TODO: would it be nicer to use generateName for generated tenant operation objects (currently not support by componnet-operator-runtime);
+	// that way, we would be able to orphan them on deletion (and garbage collect them asynchronously), without the risk of name collisions
+	// in case the operation gets recreated with the same name before the garbage collection occurs
+
 	if tenant.GetDeletionTimestamp().IsZero() {
 		tenantOperation := util.New[O]()
 		xtenantOperation := genericfacade.TenantOperation(tenantOperation)
