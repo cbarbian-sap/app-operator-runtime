@@ -11,11 +11,13 @@ import (
 	"github.com/sap/app-operator-runtime/internal/client"
 	"github.com/sap/app-operator-runtime/internal/facade"
 	corefacade "github.com/sap/app-operator-runtime/internal/facade/core"
+	"github.com/sap/app-operator-runtime/internal/predicate"
 	"github.com/sap/app-operator-runtime/internal/reference"
 	"github.com/sap/app-operator-runtime/internal/util"
 	coretypes "github.com/sap/app-operator-runtime/pkg/core/types"
 	corcluster "github.com/sap/component-operator-runtime/pkg/cluster"
 	correconciler "github.com/sap/component-operator-runtime/pkg/reconciler"
+	cortypes "github.com/sap/component-operator-runtime/pkg/types"
 
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -30,7 +32,6 @@ import (
 	ctrlapiutil "sigs.k8s.io/controller-runtime/pkg/client/apiutil"
 	ctrlcontroller "sigs.k8s.io/controller-runtime/pkg/controller"
 	ctrlcontrollerutil "sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
-	ctrlevent "sigs.k8s.io/controller-runtime/pkg/event"
 	ctrlhandler "sigs.k8s.io/controller-runtime/pkg/handler"
 	ctrllog "sigs.k8s.io/controller-runtime/pkg/log"
 	ctrlpredicate "sigs.k8s.io/controller-runtime/pkg/predicate"
@@ -47,6 +48,7 @@ const (
 	ReadyReasonBumpingRevision      = "BumpingRevision"
 	ReadyReasonNoApplicationVersion = "NoApplicationVersion"
 	ReadyReasonDeleting             = "Deleting"
+	ReadyReasonRetrying             = "Retrying"
 	ReadyReasonError                = "Error"
 	ReadyReasonUnknown              = "Unknown"
 
@@ -57,8 +59,9 @@ const (
 )
 
 const (
-	immediately              = time.Millisecond
-	requeueIntervalWhenReady = 10 * time.Minute
+	immediately                 = time.Millisecond
+	requeueIntervalWhenReady    = 10 * time.Minute
+	requeueIntervalWhenRetrying = 10 * time.Second
 )
 
 const (
@@ -139,14 +142,33 @@ func (r *Reconciler[A, V, T, O]) Reconcile(ctx context.Context, request ctrl.Req
 			}
 		}
 
-		// TODO: add retriable errors
-		if err != nil {
-			xtenant.Status.SetCondition(ConditionReady, metav1.ConditionFalse, ReadyReasonError, util.Capitalize(err.Error()))
+		for condType, backoff := range r.backoffs {
+			switch condType {
+			case ConditionReady:
+				if cond := xtenant.Status.GetCondition(condType); cond == nil || cond.Status == metav1.ConditionTrue || err != nil {
+					backoff.Forget(request)
+				}
+			case ConditionDeleting:
+				if !ctrlcontrollerutil.ContainsFinalizer(tenant, r.finalizer) {
+					backoff.Forget(request)
+				}
+			default:
+				panic(fmt.Sprintf("unexpected condition type: %s", condType))
+			}
 		}
 
-		for condType, backoff := range r.backoffs {
-			if cond := xtenant.Status.GetCondition(condType); cond == nil || cond.Status == metav1.ConditionTrue || err != nil {
-				backoff.Forget(request)
+		if err != nil {
+			if retriableErr, ok := errors.AsType[cortypes.RetriableError](err); ok {
+				log.V(1).Info("requeuing due to retriable error", "error", err.Error())
+				retryAfter := retriableErr.RetryAfter()
+				if retryAfter == nil || *retryAfter == 0 {
+					retryAfter = new(requeueIntervalWhenRetrying)
+				}
+				xtenant.Status.SetCondition(ConditionReady, metav1.ConditionUnknown, ReadyReasonRetrying, "Requeuing due to retriable error")
+				result = ctrl.Result{RequeueAfter: *retryAfter}
+				err = nil
+			} else {
+				xtenant.Status.SetCondition(ConditionReady, metav1.ConditionFalse, ReadyReasonError, util.Capitalize(err.Error()))
 			}
 		}
 
@@ -162,8 +184,22 @@ func (r *Reconciler[A, V, T, O]) Reconcile(ctx context.Context, request ctrl.Req
 		}
 
 		if updateErr := r.client.Status().Update(ctx, tenant); updateErr != nil {
-			result = ctrl.Result{}
-			err = errors.Join(err, fmt.Errorf("failed to update status: %w", updateErr))
+			if retriableError, ok := errors.AsType[cortypes.RetriableError](updateErr); ok {
+				// xxx
+				log.V(1).Info("error updating status, retrying", "requeue", result.Requeue || result.RequeueAfter > 0, "requeueAfter", result.RequeueAfter.String(), "error", updateErr.Error())
+				retryAfter := retriableError.RetryAfter()
+				if retryAfter == nil || *retryAfter == 0 {
+					retryAfter = new(requeueIntervalWhenRetrying)
+				}
+				retryAfter = new(util.AddJitter(*retryAfter, 1, 5))
+				result = ctrl.Result{RequeueAfter: *retryAfter}
+				err = nil
+			} else {
+				// xxx
+				log.V(1).Info("error updating status, not retrying")
+				result = ctrl.Result{}
+				err = errors.Join(err, fmt.Errorf("failed to update status: %w", updateErr))
+			}
 		}
 	}()
 
@@ -211,8 +247,14 @@ func (r *Reconciler[A, V, T, O]) Reconcile(ctx context.Context, request ctrl.Req
 				return ctrl.Result{}, fmt.Errorf("failed to apply dependents: %w", err)
 			} else if !ok {
 				// TODO: xxx: only process up to a certain timeout?
-				xtenant.Status.SetCondition(ConditionReady, metav1.ConditionFalse, ReadyReasonDependentsNotReady, "Waiting for dependents to be ready")
-				return ctrl.Result{RequeueAfter: r.backoffs[ConditionReady].Next(request, tenantDigest, ReadyReasonDependentsNotReady)}, nil
+				// workaround start: for now we kill it immediately if a next version is available
+				if nextApplicationVersionRef != nil {
+					// break
+				} else {
+					xtenant.Status.SetCondition(ConditionReady, metav1.ConditionFalse, ReadyReasonDependentsNotReady, "Waiting for dependents to be ready")
+					return ctrl.Result{RequeueAfter: r.backoffs[ConditionReady].Next(request, tenantDigest, ReadyReasonDependentsNotReady)}, nil
+				}
+				// workaround end
 			}
 		}
 
@@ -340,6 +382,7 @@ func (r *Reconciler[A, V, T, O]) Reconcile(ctx context.Context, request ctrl.Req
 			if ok, err := r.dependentsReconciler.Apply(ctx, inventory, hooks, tenant.GetNamespace(), ownerId, tenantDigest); err != nil {
 				return ctrl.Result{}, fmt.Errorf("failed to apply hooks: %w", err)
 			} else if !ok {
+				// TODO: xxx: only process up to a certain timeout?
 				xtenant.Status.SetCondition(ConditionReady, metav1.ConditionFalse, ReadyReasonDeleting, "Running deletion hooks")
 				return ctrl.Result{RequeueAfter: r.backoffs[ConditionDeleting].Next(request, tenantDigest, DeletingReasonRunningHooks)}, nil
 			}
@@ -427,12 +470,7 @@ func (r *Reconciler[A, V, T, O]) SetupWithManagerAndBuilder(mgr ctrl.Manager, bl
 		For(t, ctrlbuilder.WithPredicates(ctrlpredicate.Or(
 			ctrlpredicate.AnnotationChangedPredicate{},
 			ctrlpredicate.GenerationChangedPredicate{},
-			ctrlpredicate.Funcs{
-				UpdateFunc: func(e ctrlevent.UpdateEvent) bool {
-					// TODO: check if e.ObjectNew IsNil?
-					return corefacade.Tenant(e.ObjectNew.(T)).Status.GetObservedGeneration() == 0
-				},
-			},
+			predicate.ObservedGenerationZeroPredicate[T]{},
 		))).
 		Watches(o, ctrlhandler.EnqueueRequestsFromMapFunc(func(ctx context.Context, object ctrlclient.Object) []ctrl.Request {
 			xobject := facade.New[tenantReferrer, coretypes.Status](object)
@@ -441,7 +479,8 @@ func (r *Reconciler[A, V, T, O]) SetupWithManagerAndBuilder(mgr ctrl.Manager, bl
 				Name:      xobject.Spec.GetTenantName(),
 			}}}
 		}), ctrlbuilder.WithPredicates(
-			ctrlpredicate.ResourceVersionChangedPredicate{},
+			// TODO: or use something like ConditionReadyPredicate (or just ReadyPredicate)
+			predicate.ConditionChangedPredicate[O]{},
 		)).
 		Named(r.name).
 		Complete(r)

@@ -2,6 +2,7 @@ package client
 
 import (
 	"context"
+	"time"
 
 	corcluster "github.com/sap/component-operator-runtime/pkg/cluster"
 	cortypes "github.com/sap/component-operator-runtime/pkg/types"
@@ -20,6 +21,7 @@ func New(name string, config *rest.Config, schemeBuilder cortypes.SchemeBuilder,
 	if err != nil {
 		return nil, err
 	}
+
 	scheme := runtime.NewScheme()
 	if err := clientgoscheme.AddToScheme(scheme); err != nil {
 		return nil, err
@@ -29,19 +31,23 @@ func New(name string, config *rest.Config, schemeBuilder cortypes.SchemeBuilder,
 			return nil, err
 		}
 	}
+
 	ctrlClient, err := ctrlclient.New(config, ctrlclient.Options{HTTPClient: httpClient, Scheme: scheme, FieldOwner: fieldOwner})
 	if err != nil {
 		return nil, err
 	}
+	ctrlClient = NewRetryingClient(ctrlClient, time.Second, time.Minute)
+
 	// TODO: set fieldOwner
 	clientset, err := kubernetes.NewForConfigAndClient(config, httpClient)
 	if err != nil {
 		return nil, err
 	}
+
 	eventBroadcaster := events.NewBroadcaster(&events.EventSinkImpl{Interface: clientset.EventsV1()})
 	// TODO: should we pass through a context instead of using context.TODO(); such that the recording could
 	// be stopped properly?
-	if eventBroadcaster.StartRecordingToSinkWithContext(context.TODO()); err != nil {
+	if err := eventBroadcaster.StartRecordingToSinkWithContext(context.TODO()); err != nil {
 		return nil, err
 	}
 	// note: NewRecorder() currently returns an events.EventRecorderLogger which includes events.EventRecorder,
