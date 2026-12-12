@@ -1,4 +1,4 @@
-package tenant
+package tenantoperation
 
 import (
 	"fmt"
