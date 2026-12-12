@@ -13,8 +13,6 @@ import (
 	ctrlclient "sigs.k8s.io/controller-runtime/pkg/client"
 )
 
-// TODO: xxx: add funcmap
-
 func Render(s string, data map[string]interface{}) ([]ctrlclient.Object, error) {
 	t, err := template.New("root").
 		Option("missingkey=zero").
