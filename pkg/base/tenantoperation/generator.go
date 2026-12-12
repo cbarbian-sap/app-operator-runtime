@@ -3,6 +3,7 @@ package tenant
 import (
 	"fmt"
 	"slices"
+	"strings"
 
 	basefacade "github.com/sap/app-operator-runtime/internal/facade/base"
 	"github.com/sap/app-operator-runtime/internal/template"
@@ -61,6 +62,7 @@ func (g *generatorImpl[A, V, T, O]) Generate(application A, applicationVersion V
 
 	if resources := xtenantOperation.Spec.GetResources(); resources != nil && resources.Template != "" {
 		objs, err := template.Render(resources.Template, map[string]interface{}{
+			// TODO: review keys
 			"application":        unstructuredApplication,
 			"applicationVersion": unstructuredApplicationVersion,
 			"tenant":             unstructuredTenant,
@@ -72,55 +74,78 @@ func (g *generatorImpl[A, V, T, O]) Generate(application A, applicationVersion V
 		objects = append(objects, objs...)
 	}
 
-	for _, operation := range xapplicationVersion.Spec.GetTenantOperations() {
-		if slices.IndexFunc(operation.Events, func(e string) bool {
-			return slices.IndexFunc(xtenantOperation.Spec.GetEvents(), func(f string) bool {
-				return f == e
-			}) >= 0
-		}) < 0 {
-			continue
-		}
-		// TODO: xxx: handle anntations/labels/continueOnFailure
-		if operation.Template != "" {
-			objs, err := template.Render(operation.Template, map[string]interface{}{
-				"application":        unstructuredApplication,
-				"applicationVersion": unstructuredApplicationVersion,
-				"tenant":             unstructuredTenant,
-				"tenantOperation":    unstructuredTenantOperation,
-				"operation":          operation.Name,
-			})
-			if err != nil {
-				return nil, fmt.Errorf("failed to render template for tenant operation %s: %w", operation.Name, err)
+	if tenantEvents := xapplicationVersion.Spec.GetTenantEvents(); tenantEvents != nil {
+		for _, event := range xtenantOperation.Spec.GetEvents() {
+			var jobRefs []basetypes.TenantJobReference
+			switch event {
+			case coretypes.EventCreate:
+				jobRefs = tenantEvents.Create
+			case coretypes.EventUpgrade:
+				jobRefs = tenantEvents.Upgrade
+			case coretypes.EventUpdate:
+				jobRefs = tenantEvents.Update
+			case coretypes.EventDelete:
+				jobRefs = tenantEvents.Delete
+			default:
+				panic(fmt.Sprintf("unsupported event: %s", event))
 			}
-			objects = append(objects, objs...)
-		}
-		if operation.Job != nil {
-			job := batchv1.Job{
-				ObjectMeta: metav1.ObjectMeta{
-					Namespace: tenantOperation.GetNamespace(),
-					Name:      fmt.Sprintf("%s-%s", tenantOperation.GetName(), operation.Name),
-				},
-				Spec: batchv1.JobSpec{
-					// TODO: make configurable
-					ActiveDeadlineSeconds: new(int64(3600)),
-					// TODO: make configurable
-					BackoffLimit: new(int32(3)),
-					Template: corev1.PodTemplateSpec{
-						Spec: corev1.PodSpec{
-							RestartPolicy: corev1.RestartPolicyNever,
-							Containers: []corev1.Container{
-								{
-									Name:    "operation",
-									Image:   operation.Job.Image,
-									Command: operation.Job.Command,
-									Args:    operation.Job.Args,
+
+			for _, jobRef := range jobRefs {
+				var workload *basetypes.Workload
+				if i := slices.IndexFunc(xapplicationVersion.Spec.GetWorkloads(), func(w basetypes.Workload) bool {
+					return w.Name == jobRef.WorkloadName
+				}); i >= 0 {
+					workload = &xapplicationVersion.Spec.GetWorkloads()[i]
+				} else {
+					return nil, fmt.Errorf("workload %s not found for event %s", jobRef.WorkloadName, event)
+				}
+				if workload.Type != basetypes.WorkloadTypeTenantJob {
+					return nil, fmt.Errorf("workload %s is not a tenant job workload", jobRef.WorkloadName)
+				}
+				if workload.Template != "" {
+					objs, err := template.Render(workload.Template, map[string]interface{}{
+						// TODO: review keys
+						"application":        unstructuredApplication,
+						"applicationVersion": unstructuredApplicationVersion,
+						"tenant":             unstructuredTenant,
+						"tenantOperation":    unstructuredTenantOperation,
+						"event":              event,
+						"workloadName":       workload.Name,
+					})
+					if err != nil {
+						return nil, fmt.Errorf("failed to render template for tenant job %s: %w", workload.Name, err)
+					}
+					objects = append(objects, objs...)
+				}
+				if workload.Job != nil {
+					job := batchv1.Job{
+						ObjectMeta: metav1.ObjectMeta{
+							Namespace: tenantOperation.GetNamespace(),
+							Name:      fmt.Sprintf("%s-%s-%s", tenantOperation.GetName(), strings.ToLower(event), strings.ToLower(workload.Name)),
+						},
+						Spec: batchv1.JobSpec{
+							// TODO: make configurable
+							ActiveDeadlineSeconds: new(int64(3600)),
+							// TODO: make configurable
+							BackoffLimit: new(int32(3)),
+							Template: corev1.PodTemplateSpec{
+								Spec: corev1.PodSpec{
+									RestartPolicy: corev1.RestartPolicyNever,
+									Containers: []corev1.Container{
+										{
+											Name:    fmt.Sprintf("%s-%s", strings.ToLower(event), strings.ToLower(workload.Name)),
+											Image:   workload.Job.Image,
+											Command: workload.Job.Command,
+											Args:    workload.Job.Args,
+										},
+									},
 								},
 							},
 						},
-					},
-				},
+					}
+					objects = append(objects, &job)
+				}
 			}
-			objects = append(objects, &job)
 		}
 	}
 

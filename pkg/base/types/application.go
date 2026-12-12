@@ -12,7 +12,7 @@ type Application interface {
 
 type ApplicationSpec interface {
 	coretypes.ApplicationSpec
-	GetResources() *ResourceDetails
+	GetResources() *ResourceTemplate
 }
 
 type ApplicationStatus interface {

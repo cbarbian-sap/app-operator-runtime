@@ -47,6 +47,7 @@ func (g *generatorImpl[A, V, T, O]) Generate(application A, applicationVersion V
 	if tenant.GetDeletionTimestamp().IsZero() {
 		if resources := xtenant.Spec.GetResources(); resources != nil && resources.Template != "" {
 			objs, err := template.Render(resources.Template, map[string]interface{}{
+				// TODO: review keys
 				"application":        unstructuredApplication,
 				"applicationVersion": unstructuredApplicationVersion,
 				"tenant":             unstructuredTenant,

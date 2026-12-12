@@ -6,6 +6,8 @@ import (
 	"io"
 	"text/template"
 
+	"github.com/Masterminds/sprig/v3"
+
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	utilyaml "k8s.io/apimachinery/pkg/util/yaml"
 	ctrlclient "sigs.k8s.io/controller-runtime/pkg/client"
@@ -16,7 +18,7 @@ import (
 func Render(s string, data map[string]interface{}) ([]ctrlclient.Object, error) {
 	t, err := template.New("root").
 		Option("missingkey=zero").
-		Funcs(nil).
+		Funcs(sprig.TxtFuncMap()).
 		Parse(s)
 	if err != nil {
 		return nil, fmt.Errorf("failed to parse template: %w", err)

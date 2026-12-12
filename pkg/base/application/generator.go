@@ -35,6 +35,7 @@ func (g *generatorImpl[A]) Generate(application A) ([]ctrlclient.Object, error) 
 
 	if resources := xapplication.Spec.GetResources(); resources != nil && resources.Template != "" {
 		objs, err := template.Render(resources.Template, map[string]interface{}{
+			// TODO: review keys
 			"application": unstructuredApplication,
 		})
 		if err != nil {

@@ -2,6 +2,7 @@ package applicationversion
 
 import (
 	"fmt"
+	"strings"
 
 	basefacade "github.com/sap/app-operator-runtime/internal/facade/base"
 	"github.com/sap/app-operator-runtime/internal/template"
@@ -43,6 +44,7 @@ func (g *generatorImpl[A, V]) Generate(application A, applicationVersion V) ([]c
 
 	if resources := xapplicationVersion.Spec.GetResources(); resources != nil && resources.Template != "" {
 		objs, err := template.Render(resources.Template, map[string]interface{}{
+			// TODO: review keys
 			"application":        unstructuredApplication,
 			"applicationVersion": unstructuredApplicationVersion,
 		})
@@ -53,12 +55,16 @@ func (g *generatorImpl[A, V]) Generate(application A, applicationVersion V) ([]c
 	}
 
 	for _, workload := range xapplicationVersion.Spec.GetWorkloads() {
+		if workload.Type != basetypes.WorkloadTypeService {
+			continue
+		}
 		// TODO: xxx: handle anntations/labels
 		if workload.Template != "" {
 			objs, err := template.Render(workload.Template, map[string]interface{}{
+				// TODO: review keys
 				"application":        unstructuredApplication,
 				"applicationVersion": unstructuredApplicationVersion,
-				"workload":           workload.Name,
+				"workloadName":       workload.Name,
 			})
 			if err != nil {
 				return nil, fmt.Errorf("failed to render template for workload %s: %w", workload.Name, err)
@@ -69,19 +75,19 @@ func (g *generatorImpl[A, V]) Generate(application A, applicationVersion V) ([]c
 			deployment := &appsv1.Deployment{
 				ObjectMeta: metav1.ObjectMeta{
 					Namespace: applicationVersion.GetNamespace(),
-					Name:      fmt.Sprintf("%s-%s", applicationVersion.GetName(), workload.Name),
+					Name:      fmt.Sprintf("%s-%s", applicationVersion.GetName(), strings.ToLower(workload.Name)),
 				},
 				Spec: appsv1.DeploymentSpec{
 					Replicas: workload.Deployment.Replicas,
 					Selector: &metav1.LabelSelector{
 						MatchLabels: map[string]string{
-							"app": fmt.Sprintf("%s-%s", applicationVersion.GetName(), workload.Name),
+							"app": fmt.Sprintf("%s-%s", applicationVersion.GetName(), strings.ToLower(workload.Name)),
 						},
 					},
 					Template: corev1.PodTemplateSpec{
 						ObjectMeta: metav1.ObjectMeta{
 							Labels: map[string]string{
-								"app": fmt.Sprintf("%s-%s", applicationVersion.GetName(), workload.Name),
+								"app": fmt.Sprintf("%s-%s", applicationVersion.GetName(), strings.ToLower(workload.Name)),
 							},
 						},
 						Spec: corev1.PodSpec{

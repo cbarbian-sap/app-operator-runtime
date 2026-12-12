@@ -7,28 +7,28 @@ import (
 
 type ApplicationVersionSpec struct {
 	core.ApplicationVersionSpec `json:",inline"`
-	Resources                   *basetypes.ResourceDetails           `json:"resources,omitempty"`
-	Workloads                   []basetypes.WorkloadDetails          `json:"workloads,omitempty"`
-	TenantOperations            []basetypes.TenantOperationDetails   `json:"tenantOperations,omitempty"`
-	ContentDeployments          []basetypes.ContentDeploymentDetails `json:"contentDeployments,omitempty"`
+	Resources                   *basetypes.ResourceTemplate    `json:"resources,omitempty"`
+	Workloads                   []basetypes.Workload           `json:"workloads,omitempty"`
+	TenantEvents                *basetypes.TenantEventMapping  `json:"tenantEvents,omitempty"`
+	ContentEvents               *basetypes.ContentEventMapping `json:"contentEvents,omitempty"`
 }
 
 var _ basetypes.ApplicationVersionSpec = &ApplicationVersionSpec{}
 
-func (v *ApplicationVersionSpec) GetResources() *basetypes.ResourceDetails {
+func (v *ApplicationVersionSpec) GetResources() *basetypes.ResourceTemplate {
 	return v.Resources
 }
 
-func (v *ApplicationVersionSpec) GetWorkloads() []basetypes.WorkloadDetails {
+func (v *ApplicationVersionSpec) GetWorkloads() []basetypes.Workload {
 	return v.Workloads
 }
 
-func (v *ApplicationVersionSpec) GetTenantOperations() []basetypes.TenantOperationDetails {
-	return v.TenantOperations
+func (v *ApplicationVersionSpec) GetTenantEvents() *basetypes.TenantEventMapping {
+	return v.TenantEvents
 }
 
-func (v *ApplicationVersionSpec) GetContentDeployments() []basetypes.ContentDeploymentDetails {
-	return v.ContentDeployments
+func (v *ApplicationVersionSpec) GetContentEvents() *basetypes.ContentEventMapping {
+	return v.ContentEvents
 }
 
 type ApplicationVersionStatus struct {

@@ -14,7 +14,7 @@ func (in *ApplicationSpec) DeepCopyInto(out *ApplicationSpec) {
 	out.ApplicationSpec = in.ApplicationSpec
 	if in.Resources != nil {
 		in, out := &in.Resources, &out.Resources
-		*out = new(types.ResourceDetails)
+		*out = new(types.ResourceTemplate)
 		**out = **in
 	}
 }
@@ -51,29 +51,25 @@ func (in *ApplicationVersionSpec) DeepCopyInto(out *ApplicationVersionSpec) {
 	out.ApplicationVersionSpec = in.ApplicationVersionSpec
 	if in.Resources != nil {
 		in, out := &in.Resources, &out.Resources
-		*out = new(types.ResourceDetails)
+		*out = new(types.ResourceTemplate)
 		**out = **in
 	}
 	if in.Workloads != nil {
 		in, out := &in.Workloads, &out.Workloads
-		*out = make([]types.WorkloadDetails, len(*in))
+		*out = make([]types.Workload, len(*in))
 		for i := range *in {
 			(*in)[i].DeepCopyInto(&(*out)[i])
 		}
 	}
-	if in.TenantOperations != nil {
-		in, out := &in.TenantOperations, &out.TenantOperations
-		*out = make([]types.TenantOperationDetails, len(*in))
-		for i := range *in {
-			(*in)[i].DeepCopyInto(&(*out)[i])
-		}
+	if in.TenantEvents != nil {
+		in, out := &in.TenantEvents, &out.TenantEvents
+		*out = new(types.TenantEventMapping)
+		(*in).DeepCopyInto(*out)
 	}
-	if in.ContentDeployments != nil {
-		in, out := &in.ContentDeployments, &out.ContentDeployments
-		*out = make([]types.ContentDeploymentDetails, len(*in))
-		for i := range *in {
-			(*in)[i].DeepCopyInto(&(*out)[i])
-		}
+	if in.ContentEvents != nil {
+		in, out := &in.ContentEvents, &out.ContentEvents
+		*out = new(types.ContentEventMapping)
+		(*in).DeepCopyInto(*out)
 	}
 }
 
@@ -109,7 +105,7 @@ func (in *TenantOperationSpec) DeepCopyInto(out *TenantOperationSpec) {
 	in.TenantOperationSpec.DeepCopyInto(&out.TenantOperationSpec)
 	if in.Resources != nil {
 		in, out := &in.Resources, &out.Resources
-		*out = new(types.ResourceDetails)
+		*out = new(types.ResourceTemplate)
 		**out = **in
 	}
 }
@@ -146,7 +142,7 @@ func (in *TenantSpec) DeepCopyInto(out *TenantSpec) {
 	out.TenantSpec = in.TenantSpec
 	if in.Resources != nil {
 		in, out := &in.Resources, &out.Resources
-		*out = new(types.ResourceDetails)
+		*out = new(types.ResourceTemplate)
 		**out = **in
 	}
 }

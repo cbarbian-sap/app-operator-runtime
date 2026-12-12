@@ -249,7 +249,7 @@ func (r *Reconciler[A, V, T, O]) Reconcile(ctx context.Context, request ctrl.Req
 				// TODO: xxx: only process up to a certain timeout?
 				// workaround start: for now we kill it immediately if a next version is available
 				if nextApplicationVersionRef != nil {
-					// break
+					// go on
 				} else {
 					xtenant.Status.SetCondition(ConditionReady, metav1.ConditionFalse, ReadyReasonDependentsNotReady, "Waiting for dependents to be ready")
 					return ctrl.Result{RequeueAfter: r.backoffs[ConditionReady].Next(request, tenantDigest, ReadyReasonDependentsNotReady)}, nil
@@ -311,8 +311,11 @@ func (r *Reconciler[A, V, T, O]) Reconcile(ctx context.Context, request ctrl.Req
 
 		var events []string
 
-		if tenantDigest != xtenant.Status.GetObservedDigest() {
-			events = append(events, coretypes.EventConfigChanged)
+		if observedDigest := xtenant.Status.GetObservedDigest(); observedDigest == "" {
+			events = append(events, coretypes.EventCreate)
+			xtenant.Status.SetObservedDigest(tenantDigest)
+		} else if tenantDigest != observedDigest {
+			events = append(events, coretypes.EventUpdate)
 			xtenant.Status.SetObservedDigest(tenantDigest)
 		}
 
@@ -327,11 +330,15 @@ func (r *Reconciler[A, V, T, O]) Reconcile(ctx context.Context, request ctrl.Req
 			xtenant.Status.SetProcessingApplicationVersion(processingApplicationVersionRef)
 			nextApplicationVersionRef = nil
 			xtenant.Status.SetNextApplicationVersion(nextApplicationVersionRef)
-			events = append(events, coretypes.EventApplicationVersionChanged)
+			if currentApplicationVersionRef != nil {
+				// note: EventUpdate could be in the list, but EventCreate can't be (due to the way they are set)
+				events = append(events, coretypes.EventUpgrade)
+			}
 		}
 		if len(events) > 0 {
 			xtenant.Status.SetRevision(xtenant.Status.GetRevision() + 1)
 			xtenant.Status.SetEvents(events)
+			// xxx: check ready condition message
 			xtenant.Status.SetCondition(ConditionReady, metav1.ConditionFalse, ReadyReasonBumpingRevision, "Processing next revision")
 			return ctrl.Result{RequeueAfter: immediately}, nil
 		}
@@ -342,7 +349,7 @@ func (r *Reconciler[A, V, T, O]) Reconcile(ctx context.Context, request ctrl.Req
 		xtenant.Status.SetCondition(ConditionReady, metav1.ConditionTrue, ReadyReasonReady, "All dependents are ready")
 		return ctrl.Result{RequeueAfter: requeueIntervalWhenReady}, nil
 	} else {
-		xtenant.Status.SetEvents([]string{coretypes.EventDeleted})
+		xtenant.Status.SetEvents([]string{coretypes.EventDelete})
 		if xtenant.Status.AddCondition(ConditionDeleting, metav1.ConditionTrue, DeletingReasonDeletingDependents, "Waiting for dependents to be gone") {
 			xtenant.Status.SetCondition(ConditionReady, metav1.ConditionFalse, ReadyReasonDeleting, "Deleting tenant")
 			return ctrl.Result{RequeueAfter: immediately}, nil

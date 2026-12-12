@@ -11,7 +11,7 @@ type TenantOperation interface {
 }
 
 type TenantOperationSpec interface {
-	GetResources() *ResourceDetails
+	GetResources() *ResourceTemplate
 	coretypes.TenantOperationSpec
 }
 

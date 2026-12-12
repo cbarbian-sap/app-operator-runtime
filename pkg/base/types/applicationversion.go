@@ -13,63 +13,59 @@ type ApplicationVersion interface {
 
 type ApplicationVersionSpec interface {
 	coretypes.ApplicationVersionSpec
-	GetResources() *ResourceDetails
-	GetWorkloads() []WorkloadDetails
-	GetTenantOperations() []TenantOperationDetails
-	GetContentDeployments() []ContentDeploymentDetails
+	GetResources() *ResourceTemplate
+	GetWorkloads() []Workload
+	GetTenantEvents() *TenantEventMapping
+	GetContentEvents() *ContentEventMapping
 }
 
 type ApplicationVersionStatus interface {
 	coretypes.ApplicationVersionStatus
 }
 
+// TODO: xxx: one of Deployment or Job must be specified
 // +kubebuilder:object:generate=true
-type WorkloadDetails struct {
-	// Name of the workload; serves as suffix of the maintained dependents
+type Workload struct {
 	// +kubebuilder:validation:Pattern=^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
-	Name string `json:"name"`
-	// Extra labels for the workload's dependents
-	Labels map[string]string `json:"labels,omitempty"`
-	// Extra annotations for the workload's dependents
-	Annotations map[string]string `json:"annotations,omitempty"`
-	// Definition of a deployment
-	Deployment *DeploymentDetails `json:"deployment,omitempty"`
-	// Template for additional dependents
-	Template string `json:"template,omitempty"`
+	Name        string             `json:"name"`
+	Type        string             `json:"type"`
+	Labels      map[string]string  `json:"labels,omitempty"`
+	Annotations map[string]string  `json:"annotations,omitempty"`
+	Deployment  *DeploymentDetails `json:"deployment,omitempty"`
+	Job         *JobDetails        `json:"job,omitempty"`
+	Template    string             `json:"template,omitempty"`
+}
+
+const (
+	WorkloadTypeService   = "Service"
+	WorkloadTypeTenantJob = "TenantJob"
+	WorkloadTypeConentJob = "ContentJob"
+)
+
+// +kubebuilder:object:generate=true
+type 	TenantEventMapping struct {
+	Create  []TenantJobReference `json:"create,omitempty"`
+	Upgrade []TenantJobReference `json:"upgrade,omitempty"`
+	Update  []TenantJobReference `json:"update,omitempty"`
+	Delete  []TenantJobReference `json:"delete,omitempty"`
 }
 
 // +kubebuilder:object:generate=true
-type TenantOperationDetails struct {
-	// Name of the operation; serves as suffix of the maintained dependents
-	// +kubebuilder:validation:Pattern=^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
-	Name string `json:"name"`
-	// Extra labels for the operations's dependents
-	Labels map[string]string `json:"labels,omitempty"`
-	// Extra annotations for the operation's dependents
-	Annotations map[string]string `json:"annotations,omitempty"`
-	// Events that trigger this operation
-	Events []string `json:"events,omitempty"`
-	// Whether to continue executing subsequent operations if this one fails
-	ContinueOnFailure bool `json:"continueOnFailure,omitempty"`
-	// Definition of a job
-	Job *JobDetails `json:"job,omitempty"`
-	// Template for additional dependents
-	Template string `json:"template,omitempty"`
+type ContentEventMapping struct {
+	Deploy   []ContentJobReference `json:"deploy,omitempty"`
+	Undeploy []ContentJobReference `json:"undeploy,omitempty"`
 }
 
 // +kubebuilder:object:generate=true
-type ContentDeploymentDetails struct {
-	// Name of the content deployment; serves as suffix of the maintained dependents
-	// +kubebuilder:validation:Pattern=^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
-	Name string `json:"name"`
-	// Extra labels for the content deployment's dependents
-	Labels map[string]string `json:"labels,omitempty"`
-	// Extra annotations for the content deployment's dependents
-	Annotations map[string]string `json:"annotations,omitempty"`
-	// Definition of a job
-	Job *JobDetails `json:"job,omitempty"`
-	// Template for additional dependents
-	Template string `json:"template,omitempty"`
+type TenantJobReference struct {
+	WorkloadName      string `json:"workloadName"`
+	ContinueOnFailure bool   `json:"continueOnFailure,omitempty"`
+}
+
+// +kubebuilder:object:generate=true
+type ContentJobReference struct {
+	WorkloadName      string `json:"workloadName"`
+	ContinueOnFailure bool   `json:"continueOnFailure,omitempty"`
 }
 
 // +kubebuilder:object:generate=true

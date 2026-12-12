@@ -1,6 +1,6 @@
 package types
 
 // +kubebuilder:object:generate=true
-type ResourceDetails struct {
+type ResourceTemplate struct {
 	Template string `json:"template,omitempty"`
 }
