@@ -17,20 +17,20 @@ import (
 	ctrlclient "sigs.k8s.io/controller-runtime/pkg/client"
 )
 
-type generatorImpl[A basetypes.Application, V basetypes.ApplicationVersion, T basetypes.Tenant, O basetypes.TenantOperation] struct {
+type generatorImpl[A basetypes.Application, V basetypes.ApplicationVersion, T basetypes.Tenant, O basetypes.TenantOperation, W basetypes.Workload] struct {
 }
 
-func NewGenerator[A basetypes.Application, V basetypes.ApplicationVersion, T basetypes.Tenant, O basetypes.TenantOperation]() coretypes.TenantOperationGenerator[A, V, T, O] {
-	return &generatorImpl[A, V, T, O]{}
+func NewGenerator[A basetypes.Application, V basetypes.ApplicationVersion, T basetypes.Tenant, O basetypes.TenantOperation, W basetypes.Workload]() coretypes.TenantOperationGenerator[A, V, T, O] {
+	return &generatorImpl[A, V, T, O, W]{}
 }
 
-func (g *generatorImpl[A, V, T, O]) Generate(application A, applicationVersion V, tenant T, tenantOperation O) ([]ctrlclient.Object, error) {
+func (g *generatorImpl[A, V, T, O, W]) Generate(application A, applicationVersion V, tenant T, tenantOperation O) ([]ctrlclient.Object, error) {
 	if !tenantOperation.GetDeletionTimestamp().IsZero() {
 		panic("tenant operation generator must not be called for deleted tenant operations")
 	}
 
 	// xapplication := basefacade.Application(application)
-	xapplicationVersion := basefacade.ApplicationVersion(applicationVersion)
+	xapplicationVersion := basefacade.ApplicationVersion[W](applicationVersion)
 	// xtenant := basefacade.Tenant(tenant)
 	xtenantOperation := basefacade.TenantOperation(tenantOperation)
 
@@ -91,37 +91,45 @@ func (g *generatorImpl[A, V, T, O]) Generate(application A, applicationVersion V
 			}
 
 			for _, jobRef := range jobRefs {
-				var workload *basetypes.Workload
-				if i := slices.IndexFunc(xapplicationVersion.Spec.GetWorkloads(), func(w basetypes.Workload) bool {
-					return w.Name == jobRef.WorkloadName
+				var workload W
+				if i := slices.IndexFunc(xapplicationVersion.Spec.GetWorkloads(), func(w W) bool {
+					return w.GetName() == jobRef.WorkloadName
 				}); i >= 0 {
-					workload = &xapplicationVersion.Spec.GetWorkloads()[i]
+					workload = xapplicationVersion.Spec.GetWorkloads()[i]
 				} else {
 					return nil, fmt.Errorf("workload %s not found for event %s", jobRef.WorkloadName, event)
 				}
-				if workload.Type != basetypes.WorkloadTypeTenantJob {
+				workloadType := workload.GetType()
+				workloadName := workload.GetName()
+				workloadTemplate := workload.GetTemplate()
+				workloadJob := workload.GetJob()
+
+				if workloadType != basetypes.WorkloadTypeTenantJob {
 					return nil, fmt.Errorf("workload %s is not a tenant job workload", jobRef.WorkloadName)
 				}
-				if workload.Template != "" {
-					objs, err := template.Render(workload.Template, map[string]interface{}{
+
+				if workloadTemplate != "" {
+					objs, err := template.Render(workloadTemplate, map[string]interface{}{
 						// TODO: review keys
 						"application":        unstructuredApplication,
 						"applicationVersion": unstructuredApplicationVersion,
 						"tenant":             unstructuredTenant,
 						"tenantOperation":    unstructuredTenantOperation,
 						"event":              event,
-						"workloadName":       workload.Name,
+						"workloadName":       workloadName,
 					})
 					if err != nil {
-						return nil, fmt.Errorf("failed to render template for tenant job %s: %w", workload.Name, err)
+						return nil, fmt.Errorf("failed to render template for tenant job %s: %w", workloadName, err)
 					}
 					objects = append(objects, objs...)
 				}
-				if workload.Job != nil {
+
+				if workloadJob != nil {
+					// TODO: xxx: validate job type
 					job := batchv1.Job{
 						ObjectMeta: metav1.ObjectMeta{
 							Namespace: tenantOperation.GetNamespace(),
-							Name:      fmt.Sprintf("%s-%s-%s", tenantOperation.GetName(), strings.ToLower(event), strings.ToLower(workload.Name)),
+							Name:      fmt.Sprintf("%s-%s-%s", xtenantOperation.Spec.GetTenantName(), strings.ToLower(event), strings.ToLower(workloadName)),
 						},
 						Spec: batchv1.JobSpec{
 							// TODO: make configurable
@@ -133,12 +141,19 @@ func (g *generatorImpl[A, V, T, O]) Generate(application A, applicationVersion V
 									RestartPolicy: corev1.RestartPolicyNever,
 									Containers: []corev1.Container{
 										{
-											Name:    fmt.Sprintf("%s-%s", strings.ToLower(event), strings.ToLower(workload.Name)),
-											Image:   workload.Job.Image,
-											Command: workload.Job.Command,
-											Args:    workload.Job.Args,
+											Name:  fmt.Sprintf("%s-%s", strings.ToLower(event), strings.ToLower(workloadName)),
+											Image: workloadJob.Image,
+											Env: append(workloadJob.Env, []corev1.EnvVar{
+												{Name: "APP_OP_NAMESPACE", Value: tenantOperation.GetNamespace()},
+												{Name: "APP_OP_APPLICATION_VERSION_NAME", Value: xtenantOperation.Spec.GetApplicationVersionName()},
+												{Name: "APP_OP_TENANT_NAME", Value: xtenantOperation.Spec.GetTenantName()},
+												{Name: "APP_OP_EVENT", Value: strings.ToLower(event)},
+											}...),
+											Command: workloadJob.Command,
+											Args:    workloadJob.Args,
 										},
 									},
+									ServiceAccountName: workloadJob.ServiceAccountName,
 								},
 							},
 						},

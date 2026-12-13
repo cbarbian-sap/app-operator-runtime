@@ -16,20 +16,20 @@ import (
 	ctrlclient "sigs.k8s.io/controller-runtime/pkg/client"
 )
 
-type generatorImpl[A basetypes.Application, V basetypes.ApplicationVersion] struct {
+type generatorImpl[A basetypes.Application, V basetypes.ApplicationVersion, W basetypes.Workload] struct {
 }
 
-func NewGenerator[A basetypes.Application, V basetypes.ApplicationVersion]() coretypes.ApplicationVersionGenerator[A, V] {
-	return &generatorImpl[A, V]{}
+func NewGenerator[A basetypes.Application, V basetypes.ApplicationVersion, W basetypes.Workload]() coretypes.ApplicationVersionGenerator[A, V] {
+	return &generatorImpl[A, V, W]{}
 }
 
-func (g *generatorImpl[A, V]) Generate(application A, applicationVersion V) ([]ctrlclient.Object, error) {
+func (g *generatorImpl[A, V, W]) Generate(application A, applicationVersion V) ([]ctrlclient.Object, error) {
 	if !applicationVersion.GetDeletionTimestamp().IsZero() {
 		panic("application version generator must not be called for deleted application versions")
 	}
 
 	// xapplication := basefacade.Application(application)
-	xapplicationVersion := basefacade.ApplicationVersion(applicationVersion)
+	xapplicationVersion := basefacade.ApplicationVersion[W](applicationVersion)
 
 	unstructuredApplication, err := runtime.DefaultUnstructuredConverter.ToUnstructured(application)
 	if err != nil {
@@ -55,46 +55,54 @@ func (g *generatorImpl[A, V]) Generate(application A, applicationVersion V) ([]c
 	}
 
 	for _, workload := range xapplicationVersion.Spec.GetWorkloads() {
-		if workload.Type != basetypes.WorkloadTypeService {
+		workloadType := workload.GetType()
+		workloadName := workload.GetName()
+		workloadTemplate := workload.GetTemplate()
+		workloadDeployment := workload.GetDeployment()
+
+		if workloadType != basetypes.WorkloadTypeService {
 			continue
 		}
+
 		// TODO: xxx: handle anntations/labels
-		if workload.Template != "" {
-			objs, err := template.Render(workload.Template, map[string]interface{}{
+
+		if workloadTemplate != "" {
+			objs, err := template.Render(workloadTemplate, map[string]interface{}{
 				// TODO: review keys
 				"application":        unstructuredApplication,
 				"applicationVersion": unstructuredApplicationVersion,
-				"workloadName":       workload.Name,
+				"workloadName":       workloadName,
 			})
 			if err != nil {
-				return nil, fmt.Errorf("failed to render template for workload %s: %w", workload.Name, err)
+				return nil, fmt.Errorf("failed to render template for workload %s: %w", workloadName, err)
 			}
 			objects = append(objects, objs...)
 		}
-		if workload.Deployment != nil {
+
+		if workloadDeployment != nil {
 			deployment := &appsv1.Deployment{
 				ObjectMeta: metav1.ObjectMeta{
 					Namespace: applicationVersion.GetNamespace(),
-					Name:      fmt.Sprintf("%s-%s", applicationVersion.GetName(), strings.ToLower(workload.Name)),
+					Name:      fmt.Sprintf("%s-%s", applicationVersion.GetName(), strings.ToLower(workloadName)),
 				},
 				Spec: appsv1.DeploymentSpec{
-					Replicas: workload.Deployment.Replicas,
+					Replicas: workloadDeployment.Replicas,
 					Selector: &metav1.LabelSelector{
 						MatchLabels: map[string]string{
-							"app": fmt.Sprintf("%s-%s", applicationVersion.GetName(), strings.ToLower(workload.Name)),
+							"app": fmt.Sprintf("%s-%s", applicationVersion.GetName(), strings.ToLower(workloadName)),
 						},
 					},
 					Template: corev1.PodTemplateSpec{
 						ObjectMeta: metav1.ObjectMeta{
 							Labels: map[string]string{
-								"app": fmt.Sprintf("%s-%s", applicationVersion.GetName(), strings.ToLower(workload.Name)),
+								"app": fmt.Sprintf("%s-%s", applicationVersion.GetName(), strings.ToLower(workloadName)),
 							},
 						},
 						Spec: corev1.PodSpec{
 							Containers: []corev1.Container{
 								{
-									Name:  workload.Name,
-									Image: workload.Deployment.Image,
+									Name:  workloadName,
+									Image: workloadDeployment.Image,
 								},
 							},
 						},

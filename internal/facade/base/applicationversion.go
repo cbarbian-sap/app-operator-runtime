@@ -6,12 +6,12 @@ import (
 	ctrlclient "sigs.k8s.io/controller-runtime/pkg/client"
 )
 
-type ApplicationVersionFacade struct {
-	facade.Facade[basetypes.ApplicationVersionSpec, basetypes.ApplicationVersionStatus]
+type ApplicationVersionFacade[W basetypes.Workload] struct {
+	facade.Facade[basetypes.ApplicationVersionSpec[W], basetypes.ApplicationVersionStatus]
 }
 
-func ApplicationVersion(obj ctrlclient.Object) ApplicationVersionFacade {
-	return ApplicationVersionFacade{
-		Facade: facade.New[basetypes.ApplicationVersionSpec, basetypes.ApplicationVersionStatus](obj),
+func ApplicationVersion[W basetypes.Workload](obj ctrlclient.Object) ApplicationVersionFacade[W] {
+	return ApplicationVersionFacade[W]{
+		Facade: facade.New[basetypes.ApplicationVersionSpec[W], basetypes.ApplicationVersionStatus](obj),
 	}
 }

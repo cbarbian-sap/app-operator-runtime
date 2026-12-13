@@ -11,10 +11,12 @@ type ApplicationVersion interface {
 	ctrlclient.Object
 }
 
-type ApplicationVersionSpec interface {
+// TODO: xxx: should W be a pointer type or not?
+
+type ApplicationVersionSpec[W Workload] interface {
 	coretypes.ApplicationVersionSpec
 	GetResources() *ResourceTemplate
-	GetWorkloads() []Workload
+	GetWorkloads() []W
 	GetTenantEvents() *TenantEventMapping
 	GetContentEvents() *ContentEventMapping
 }
@@ -23,17 +25,12 @@ type ApplicationVersionStatus interface {
 	coretypes.ApplicationVersionStatus
 }
 
-// TODO: xxx: one of Deployment or Job must be specified
-// +kubebuilder:object:generate=true
-type Workload struct {
-	// +kubebuilder:validation:Pattern=^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
-	Name        string             `json:"name"`
-	Type        string             `json:"type"`
-	Labels      map[string]string  `json:"labels,omitempty"`
-	Annotations map[string]string  `json:"annotations,omitempty"`
-	Deployment  *DeploymentDetails `json:"deployment,omitempty"`
-	Job         *JobDetails        `json:"job,omitempty"`
-	Template    string             `json:"template,omitempty"`
+type Workload interface {
+	GetType() string
+	GetName() string
+	GetTemplate() string
+	GetDeployment() *Deployment
+	GetJob() *Job
 }
 
 const (
@@ -43,7 +40,7 @@ const (
 )
 
 // +kubebuilder:object:generate=true
-type 	TenantEventMapping struct {
+type TenantEventMapping struct {
 	Create  []TenantJobReference `json:"create,omitempty"`
 	Upgrade []TenantJobReference `json:"upgrade,omitempty"`
 	Update  []TenantJobReference `json:"update,omitempty"`
@@ -68,8 +65,6 @@ type ContentJobReference struct {
 	ContinueOnFailure bool   `json:"continueOnFailure,omitempty"`
 }
 
-// +kubebuilder:object:generate=true
-type DeploymentDetails = smev1alpha2.DeploymentDetails
+type Deployment = smev1alpha2.DeploymentDetails
 
-// +kubebuilder:object:generate=true
-type JobDetails = smev1alpha2.JobDetails
+type Job = smev1alpha2.JobDetails
