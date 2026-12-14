@@ -3,25 +3,28 @@ package types
 import (
 	coretypes "github.com/sap/app-operator-runtime/pkg/core/types"
 	smev1alpha2 "github.com/sap/cap-operator/pkg/apis/sme.sap.com/v1alpha2"
-
-	ctrlclient "sigs.k8s.io/controller-runtime/pkg/client"
 )
 
 type ApplicationVersion interface {
-	ctrlclient.Object
+	ZZZBaseApplicationVersion()
+	coretypes.ApplicationVersion
 }
 
 // TODO: xxx: should W be a pointer type or not?
 
 type ApplicationVersionSpec[W Workload] interface {
+	ZZZBaseApplicationVersionSpec()
 	coretypes.ApplicationVersionSpec
 	GetResources() *ResourceTemplate
 	GetWorkloads() []W
 	GetTenantEvents() *TenantEventMapping
 	GetContentEvents() *ContentEventMapping
+	GetServiceExposures() []HostExposure
+	GetTenantExposures() []DomainExposure
 }
 
 type ApplicationVersionStatus interface {
+	ZZZBaseApplicationVersionStatus()
 	coretypes.ApplicationVersionStatus
 }
 
@@ -65,6 +68,16 @@ type ContentJobReference struct {
 	ContinueOnFailure bool   `json:"continueOnFailure,omitempty"`
 }
 
+// TODO: xxx: redefine
+
 type Deployment = smev1alpha2.DeploymentDetails
 
 type Job = smev1alpha2.JobDetails
+
+type ApplicationVersionReconciler[A Application, V ApplicationVersion, T Tenant] interface {
+	coretypes.ApplicationVersionReconciler[A, V, T]
+}
+
+type ApplicationVersionGenerator[A Application, V ApplicationVersion] interface {
+	coretypes.ApplicationVersionGenerator[A, V]
+}

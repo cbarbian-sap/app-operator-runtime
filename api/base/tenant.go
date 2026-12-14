@@ -5,6 +5,12 @@ import (
 	basetypes "github.com/sap/app-operator-runtime/pkg/base/types"
 )
 
+type ZZZTenant struct {
+	core.ZZZTenant `json:",inline"`
+}
+
+func (t *ZZZTenant) ZZZBaseTenant() {}
+
 type TenantSpec struct {
 	core.TenantSpec `json:",inline"`
 	Resources       *basetypes.ResourceTemplate `json:"resources,omitempty"`
@@ -12,8 +18,10 @@ type TenantSpec struct {
 
 var _ basetypes.TenantSpec = &TenantSpec{}
 
-func (t *TenantSpec) GetResources() *basetypes.ResourceTemplate {
-	return t.Resources
+func (s *TenantSpec) ZZZBaseTenantSpec() {}
+
+func (s *TenantSpec) GetResources() *basetypes.ResourceTemplate {
+	return s.Resources
 }
 
 type TenantStatus struct {
@@ -21,3 +29,5 @@ type TenantStatus struct {
 }
 
 var _ basetypes.TenantStatus = &TenantStatus{}
+
+func (s *TenantStatus) ZZZBaseTenantStatus() {}

@@ -5,6 +5,12 @@ import (
 	basetypes "github.com/sap/app-operator-runtime/pkg/base/types"
 )
 
+type ZZZApplicationVersion struct {
+	core.ZZZApplicationVersion `json:",inline"`
+}
+
+func (v *ZZZApplicationVersion) ZZZBaseApplicationVersion() {}
+
 // note: we need this ApplicationVersionSpecCommon type because deriving layers cannot directly embed the full ApplicationVersionSpec
 // and just shadow the Workloads attribute; whiile this works fine with respect to go itself, controller-gen will not handle it correctly;
 // therefore, embedding layers should embed ApplicationVersionSpecCommon instead of the full ApplicationVersionSpec.
@@ -13,18 +19,30 @@ type ApplicationVersionSpecCommon struct {
 	Resources                   *basetypes.ResourceTemplate    `json:"resources,omitempty"`
 	TenantEvents                *basetypes.TenantEventMapping  `json:"tenantEvents,omitempty"`
 	ContentEvents               *basetypes.ContentEventMapping `json:"contentEvents,omitempty"`
+	ServiceExposures            []basetypes.HostExposure       `json:"serviceExposures,omitempty"`
+	TenantExposures             []basetypes.DomainExposure     `json:"tenantExposures,omitempty"`
 }
 
-func (v *ApplicationVersionSpecCommon) GetResources() *basetypes.ResourceTemplate {
-	return v.Resources
+func (s *ApplicationVersionSpecCommon) ZZZBaseApplicationVersionSpec() {}
+
+func (s *ApplicationVersionSpecCommon) GetResources() *basetypes.ResourceTemplate {
+	return s.Resources
 }
 
-func (v *ApplicationVersionSpecCommon) GetTenantEvents() *basetypes.TenantEventMapping {
-	return v.TenantEvents
+func (s *ApplicationVersionSpecCommon) GetTenantEvents() *basetypes.TenantEventMapping {
+	return s.TenantEvents
 }
 
-func (v *ApplicationVersionSpecCommon) GetContentEvents() *basetypes.ContentEventMapping {
-	return v.ContentEvents
+func (s *ApplicationVersionSpecCommon) GetContentEvents() *basetypes.ContentEventMapping {
+	return s.ContentEvents
+}
+
+func (s *ApplicationVersionSpecCommon) GetServiceExposures() []basetypes.HostExposure {
+	return s.ServiceExposures
+}
+
+func (s *ApplicationVersionSpecCommon) GetTenantExposures() []basetypes.DomainExposure {
+	return s.TenantExposures
 }
 
 type ApplicationVersionSpec struct {
@@ -34,8 +52,8 @@ type ApplicationVersionSpec struct {
 
 var _ basetypes.ApplicationVersionSpec[Workload] = &ApplicationVersionSpec{}
 
-func (v *ApplicationVersionSpec) GetWorkloads() []Workload {
-	return v.Workloads
+func (s *ApplicationVersionSpec) GetWorkloads() []Workload {
+	return s.Workloads
 }
 
 type ApplicationVersionStatus struct {
@@ -43,6 +61,8 @@ type ApplicationVersionStatus struct {
 }
 
 var _ basetypes.ApplicationVersionStatus = &ApplicationVersionStatus{}
+
+func (s *ApplicationVersionStatus) ZZZBaseApplicationVersionStatus() {}
 
 type Workload struct {
 	// +kubebuilder:validation:Pattern=^[a-z0-9]([-a-z0-9]*[a-z0-9])?$

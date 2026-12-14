@@ -2,19 +2,28 @@ package types
 
 import (
 	coretypes "github.com/sap/app-operator-runtime/pkg/core/types"
-
-	ctrlclient "sigs.k8s.io/controller-runtime/pkg/client"
 )
 
 type TenantOperation interface {
-	ctrlclient.Object
+	ZZZBaseTenantOperation()
+	coretypes.TenantOperation
 }
 
 type TenantOperationSpec interface {
+	ZZZBaseTenantOperationSpec()
 	GetResources() *ResourceTemplate
 	coretypes.TenantOperationSpec
 }
 
 type TenantOperationStatus interface {
+	ZZZBaseTenantOperationStatus()
 	coretypes.TenantOperationStatus
+}
+
+type TenantOperationReconciler[A Application, V ApplicationVersion, T Tenant, O TenantOperation] interface {
+	coretypes.TenantOperationReconciler[A, V, T, O]
+}
+
+type TenantOperationGenerator[A Application, V ApplicationVersion, T Tenant, O TenantOperation] interface {
+	coretypes.TenantOperationGenerator[A, V, T, O]
 }

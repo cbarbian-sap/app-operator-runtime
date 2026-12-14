@@ -63,9 +63,25 @@ const (
 	actionReconcile = "Reconcile"
 )
 
-type Reconciler[A coretypes.Application, V coretypes.ApplicationVersion, T coretypes.Tenant] struct {
+func NewReconciler[A coretypes.Application, V coretypes.ApplicationVersion, T coretypes.Tenant](
+	name string,
+	config *rest.Config,
+	schemeBuilder *runtime.SchemeBuilder,
+	dependentsGenerator coretypes.ApplicationVersionGenerator[A, V],
+) coretypes.ApplicationVersionReconciler[A, V, T] {
+	return &reconcilerImpl[A, V, T]{
+		name:                name,
+		schemeBuilder:       schemeBuilder,
+		dependentsGenerator: dependentsGenerator,
+		backoffs: map[string]*backoff.Backoff{
+			ConditionReady:    backoff.NewBackoff(backoff.NewDefaultRateLimiter(10 * time.Second)),
+			ConditionDeleting: backoff.NewBackoff(backoff.NewDefaultRateLimiter(10 * time.Second)),
+		},
+	}
+}
+
+type reconcilerImpl[A coretypes.Application, V coretypes.ApplicationVersion, T coretypes.Tenant] struct {
 	name                  string
-	config                *rest.Config
 	schemeBuilder         *runtime.SchemeBuilder
 	client                corcluster.Client
 	finalizer             string
@@ -77,25 +93,7 @@ type Reconciler[A coretypes.Application, V coretypes.ApplicationVersion, T coret
 	backoffs              map[string]*backoff.Backoff
 }
 
-func NewReconciler[A coretypes.Application, V coretypes.ApplicationVersion, T coretypes.Tenant](
-	name string,
-	config *rest.Config,
-	schemeBuilder *runtime.SchemeBuilder,
-	dependentsGenerator coretypes.ApplicationVersionGenerator[A, V],
-) *Reconciler[A, V, T] {
-	return &Reconciler[A, V, T]{
-		name:                name,
-		config:              config,
-		schemeBuilder:       schemeBuilder,
-		dependentsGenerator: dependentsGenerator,
-		backoffs: map[string]*backoff.Backoff{
-			ConditionReady:    backoff.NewBackoff(backoff.NewDefaultRateLimiter(10 * time.Second)),
-			ConditionDeleting: backoff.NewBackoff(backoff.NewDefaultRateLimiter(10 * time.Second)),
-		},
-	}
-}
-
-func (r *Reconciler[A, V, T]) Reconcile(ctx context.Context, request ctrl.Request) (result ctrl.Result, err error) {
+func (r *reconcilerImpl[A, V, T]) Reconcile(ctx context.Context, request ctrl.Request) (result ctrl.Result, err error) {
 	log := ctrllog.FromContext(ctx)
 	log.V(1).Info("running reconcile")
 
@@ -305,7 +303,10 @@ func (r *Reconciler[A, V, T]) Reconcile(ctx context.Context, request ctrl.Reques
 	}
 }
 
-func (r *Reconciler[A, V, T]) SetupWithManagerAndBuilder(mgr ctrl.Manager, blder *ctrl.Builder) error {
+func (r *reconcilerImpl[A, V, T]) SetupWithManagerAndBuilder(mgr ctrl.Manager, blder *ctrl.Builder) error {
+	config := mgr.GetConfig()
+	// cache := mgr.GetCache()
+
 	// TODO: use better names
 	clientName := r.name
 	fieldOwner := r.name
@@ -314,12 +315,12 @@ func (r *Reconciler[A, V, T]) SetupWithManagerAndBuilder(mgr ctrl.Manager, blder
 	dependentsFieldOwner := r.name
 	dependentsFinalizer := r.name
 
-	clnt, err := client.New(clientName, r.config, r.schemeBuilder, fieldOwner)
+	clnt, err := client.New(clientName, config, r.schemeBuilder, fieldOwner)
 	if err != nil {
 		return fmt.Errorf("failed to create client: %w", err)
 	}
 
-	dependentsClient, err := client.New(dependentsClientName, r.config, r.schemeBuilder, dependentsFieldOwner)
+	dependentsClient, err := client.New(dependentsClientName, config, r.schemeBuilder, dependentsFieldOwner)
 	if err != nil {
 		return fmt.Errorf("failed to create dependents client: %w", err)
 	}
@@ -366,13 +367,13 @@ func (r *Reconciler[A, V, T]) SetupWithManagerAndBuilder(mgr ctrl.Manager, blder
 		Complete(r)
 }
 
-func (r *Reconciler[A, V, T]) SetupWithManagerAndOptions(mgr ctrl.Manager, options ctrlcontroller.Options) error {
+func (r *reconcilerImpl[A, V, T]) SetupWithManagerAndOptions(mgr ctrl.Manager, options ctrlcontroller.Options) error {
 	return r.SetupWithManagerAndBuilder(mgr,
 		ctrl.NewControllerManagedBy(mgr).Named(r.name).WithOptions(options),
 	)
 }
 
-func (r *Reconciler[A, V, T]) SetupWithManager(mgr ctrl.Manager) error {
+func (r *reconcilerImpl[A, V, T]) SetupWithManager(mgr ctrl.Manager) error {
 	return r.SetupWithManagerAndOptions(mgr,
 		ctrlcontroller.Options{
 			MaxConcurrentReconciles: 5,

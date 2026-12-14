@@ -7,20 +7,19 @@ import (
 	"github.com/sap/app-operator-runtime/internal/template"
 	"github.com/sap/app-operator-runtime/internal/util"
 	basetypes "github.com/sap/app-operator-runtime/pkg/base/types"
-	coretypes "github.com/sap/app-operator-runtime/pkg/core/types"
 	"k8s.io/apimachinery/pkg/runtime"
 
 	ctrlclient "sigs.k8s.io/controller-runtime/pkg/client"
 )
 
-type generatorImpl[A basetypes.Application, V basetypes.ApplicationVersion, T basetypes.Tenant, O basetypes.TenantOperation] struct {
+func NewGenerator[A basetypes.Application, V basetypes.ApplicationVersion, T basetypes.Tenant, O basetypes.TenantOperation, C basetypes.Domain, D basetypes.Domain]() basetypes.TenantGenerator[A, V, T, O] {
+	return &generatorImpl[A, V, T, O, C, D]{}
 }
 
-func NewGenerator[A basetypes.Application, V basetypes.ApplicationVersion, T basetypes.Tenant, O basetypes.TenantOperation]() coretypes.TenantGenerator[A, V, T, O] {
-	return &generatorImpl[A, V, T, O]{}
+type generatorImpl[A basetypes.Application, V basetypes.ApplicationVersion, T basetypes.Tenant, O basetypes.TenantOperation, C basetypes.Domain, D basetypes.Domain] struct {
 }
 
-func (g *generatorImpl[A, V, T, O]) Generate(application A, applicationVersion V, tenant T) ([]ctrlclient.Object, error) {
+func (g *generatorImpl[A, V, T, O, C, D]) Generate(application A, applicationVersion V, tenant T) ([]ctrlclient.Object, error) {
 	// xapplication := basefacade.Application(application)
 	// xapplicationVersion := basefacade.ApplicationVersion(applicationVersion)
 	xtenant := basefacade.Tenant(tenant)

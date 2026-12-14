@@ -2,9 +2,14 @@ package btp
 
 import (
 	base "github.com/sap/app-operator-runtime/api/base"
-	"github.com/sap/app-operator-runtime/api/core"
 	btptypes "github.com/sap/app-operator-runtime/pkg/btp/types"
 )
+
+type ZZZApplicationVersion struct {
+	base.ZZZApplicationVersion `json:",inline"`
+}
+
+func (v *ZZZApplicationVersion) ZZZBtpApplicationVersion() {}
 
 type ApplicationVersionSpec struct {
 	// note: we cannot embed base.ApplicationVersionSpec directly because we need to add the Workloads field specific to BTP;
@@ -13,17 +18,21 @@ type ApplicationVersionSpec struct {
 	Workloads                         []Workload `json:"workloads,omitempty"`
 }
 
-func (v *ApplicationVersionSpec) GetWorkloads() []Workload {
-	return v.Workloads
+func (s *ApplicationVersionSpec) GetWorkloads() []Workload {
+	return s.Workloads
 }
 
 var _ btptypes.ApplicationVersionSpec[Workload] = &ApplicationVersionSpec{}
 
+func (s *ApplicationVersionSpec) ZZZBtpApplicationVersionSpec() {}
+
 type ApplicationVersionStatus struct {
-	core.ApplicationVersionStatus `json:",inline"`
+	base.ApplicationVersionStatus `json:",inline"`
 }
 
 var _ btptypes.ApplicationVersionStatus = &ApplicationVersionStatus{}
+
+func (s *ApplicationVersionStatus) ZZZBtpApplicationVersionStatus() {}
 
 type Workload struct {
 	base.Workload `json:",inline"`

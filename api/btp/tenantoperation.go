@@ -2,9 +2,14 @@ package btp
 
 import (
 	base "github.com/sap/app-operator-runtime/api/base"
-	"github.com/sap/app-operator-runtime/api/core"
 	btptypes "github.com/sap/app-operator-runtime/pkg/btp/types"
 )
+
+type ZZZTenantOperation struct {
+	base.ZZZTenantOperation `json:",inline"`
+}
+
+func (o *ZZZTenantOperation) ZZZBtpTenantOperation() {}
 
 type TenantOperationSpec struct {
 	base.TenantOperationSpec `json:",inline"`
@@ -12,8 +17,12 @@ type TenantOperationSpec struct {
 
 var _ btptypes.TenantOperationSpec = &TenantOperationSpec{}
 
+func (s *TenantOperationSpec) ZZZBtpTenantOperationSpec() {}
+
 type TenantOperationStatus struct {
-	core.TenantOperationStatus `json:",inline"`
+	base.TenantOperationStatus `json:",inline"`
 }
+
+func (s *TenantOperationStatus) ZZZBtpTenantOperationStatus() {}
 
 var _ btptypes.TenantOperationStatus = &TenantOperationStatus{}

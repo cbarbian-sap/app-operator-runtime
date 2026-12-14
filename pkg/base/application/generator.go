@@ -6,17 +6,16 @@ import (
 	basefacade "github.com/sap/app-operator-runtime/internal/facade/base"
 	"github.com/sap/app-operator-runtime/internal/template"
 	basetypes "github.com/sap/app-operator-runtime/pkg/base/types"
-	coretypes "github.com/sap/app-operator-runtime/pkg/core/types"
 
 	"k8s.io/apimachinery/pkg/runtime"
 	ctrlclient "sigs.k8s.io/controller-runtime/pkg/client"
 )
 
-type generatorImpl[A basetypes.Application] struct {
+func NewGenerator[A basetypes.Application]() basetypes.ApplicationGenerator[A] {
+	return &generatorImpl[A]{}
 }
 
-func NewGenerator[A basetypes.Application]() coretypes.ApplicationGenerator[A] {
-	return &generatorImpl[A]{}
+type generatorImpl[A basetypes.Application] struct {
 }
 
 func (g *generatorImpl[A]) Generate(application A) ([]ctrlclient.Object, error) {

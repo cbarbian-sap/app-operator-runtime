@@ -5,15 +5,18 @@ import (
 )
 
 type Tenant interface {
+	ZZZCoreTenant()
 	ctrlclient.Object
 }
 
 type TenantSpec interface {
+	ZZZCoreTenantSpec()
 	GetApplicationName() string
 	GetApplicationVersionName() string
 }
 
 type TenantStatus interface {
+	ZZZCoreTenantStatus()
 	Status
 	GetCurrentApplicationVersion() *Version
 	SetCurrentApplicationVersion(version *Version)
@@ -33,6 +36,10 @@ const (
 	EventUpdate  = "Update"
 	EventDelete  = "Delete"
 )
+
+type TenantReconciler[A Application, V ApplicationVersion, T Tenant, O TenantOperation] interface {
+	Reconciler
+}
 
 type TenantGenerator[A Application, V ApplicationVersion, T Tenant, O TenantOperation] interface {
 	Generate(application A, applicationVersion V, tenant T) ([]ctrlclient.Object, error)

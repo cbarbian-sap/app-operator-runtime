@@ -5,16 +5,23 @@ import (
 )
 
 type ApplicationVersion interface {
+	ZZZCoreApplicationVersion()
 	ctrlclient.Object
 }
 
 type ApplicationVersionSpec interface {
+	ZZZCoreApplicationVersionSpec()
 	GetApplicationName() string
 	GetVersion() SemVer
 }
 
 type ApplicationVersionStatus interface {
+	ZZZCoreApplicationVersionStatus()
 	Status
+}
+
+type ApplicationVersionReconciler[A Application, V ApplicationVersion, T Tenant] interface {
+	Reconciler
 }
 
 type ApplicationVersionGenerator[A Application, V ApplicationVersion] interface {

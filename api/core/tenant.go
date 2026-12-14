@@ -4,12 +4,18 @@ import (
 	coretypes "github.com/sap/app-operator-runtime/pkg/core/types"
 )
 
+type ZZZTenant struct{}
+
+func (t *ZZZTenant) ZZZCoreTenant() {}
+
 type TenantSpec struct {
 	ApplicationName        string `json:"applicationName"`
 	ApplicationVersionName string `json:"applicationVersionName,omitempty"`
 }
 
 var _ coretypes.TenantSpec = &TenantSpec{}
+
+func (s *TenantSpec) ZZZCoreTenantSpec() {}
 
 func (s *TenantSpec) GetApplicationName() string {
 	return s.ApplicationName
@@ -30,6 +36,8 @@ type TenantStatus struct {
 }
 
 var _ coretypes.TenantStatus = &TenantStatus{}
+
+func (s *TenantStatus) ZZZCoreTenantStatus() {}
 
 func (s *TenantStatus) GetCurrentApplicationVersion() *coretypes.Version {
 	return s.CurrentApplicationVersion

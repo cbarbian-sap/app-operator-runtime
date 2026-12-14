@@ -5,10 +5,12 @@ import (
 )
 
 type TenantOperation interface {
+	ZZZCoreTenantOperation()
 	ctrlclient.Object
 }
 
 type TenantOperationSpec interface {
+	ZZZCoreTenantOperationSpec()
 	GetTenantName() string
 	SetTenantName(name string)
 	GetApplicationVersionName() string
@@ -18,7 +20,12 @@ type TenantOperationSpec interface {
 }
 
 type TenantOperationStatus interface {
+	ZZZCoreTenantOperationStatus()
 	Status
+}
+
+type TenantOperationReconciler[A Application, V ApplicationVersion, T Tenant, O TenantOperation] interface {
+	Reconciler
 }
 
 type TenantOperationGenerator[A Application, V ApplicationVersion, T Tenant, O TenantOperation] interface {

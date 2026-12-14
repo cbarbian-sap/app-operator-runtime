@@ -7,7 +7,6 @@ import (
 	basefacade "github.com/sap/app-operator-runtime/internal/facade/base"
 	"github.com/sap/app-operator-runtime/internal/template"
 	basetypes "github.com/sap/app-operator-runtime/pkg/base/types"
-	coretypes "github.com/sap/app-operator-runtime/pkg/core/types"
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
@@ -16,11 +15,11 @@ import (
 	ctrlclient "sigs.k8s.io/controller-runtime/pkg/client"
 )
 
-type generatorImpl[A basetypes.Application, V basetypes.ApplicationVersion, W basetypes.Workload] struct {
+func NewGenerator[A basetypes.Application, V basetypes.ApplicationVersion, W basetypes.Workload]() basetypes.ApplicationVersionGenerator[A, V] {
+	return &generatorImpl[A, V, W]{}
 }
 
-func NewGenerator[A basetypes.Application, V basetypes.ApplicationVersion, W basetypes.Workload]() coretypes.ApplicationVersionGenerator[A, V] {
-	return &generatorImpl[A, V, W]{}
+type generatorImpl[A basetypes.Application, V basetypes.ApplicationVersion, W basetypes.Workload] struct {
 }
 
 func (g *generatorImpl[A, V, W]) Generate(application A, applicationVersion V) ([]ctrlclient.Object, error) {
