@@ -48,7 +48,8 @@ type DnsTemplate struct {
 
 // +kubebuilder:object:generate=true
 type CertManagerTlsConfig struct {
-	IssuerRef *LocalObjectReference `json:"issuerRef,omitempty"`
+	// TODO: xxx: use cert-manager.io type
+	IssuerRef *coretypes.LocalObjectReference `json:"issuerRef,omitempty" notFoundPolicy:"ignoreOnDeletion"`
 }
 
 // +kubebuilder:object:generate=true

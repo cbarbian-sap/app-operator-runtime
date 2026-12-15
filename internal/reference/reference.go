@@ -12,7 +12,7 @@ import (
 	ctrlclient "sigs.k8s.io/controller-runtime/pkg/client"
 )
 
-func ResolveReferences[T ctrlclient.Object](ctx context.Context, clnt ctrlclient.Client, object T) (string, error) {
+func ResolveReferences(ctx context.Context, clnt ctrlclient.Client, object ctrlclient.Object) (string, error) {
 	digestData := make(map[string]any)
 	spec := util.GetSpec(object)
 	digestData["generation"] = object.GetGeneration()
@@ -23,7 +23,7 @@ func ResolveReferences[T ctrlclient.Object](ctx context.Context, clnt ctrlclient
 		// note: this Must() is ok because marshalling []string should always work
 		rawPath := util.Must(json.Marshal(path))
 		switch r := x.(type) {
-		case coretypes.Reference[T]:
+		case coretypes.Reference:
 			if r == nil || util.IsNil(r) {
 				return nil
 			}

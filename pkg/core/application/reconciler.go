@@ -28,6 +28,8 @@ import (
 	"k8s.io/client-go/rest"
 	ctrl "sigs.k8s.io/controller-runtime"
 	ctrlbuilder "sigs.k8s.io/controller-runtime/pkg/builder"
+	ctrlcache "sigs.k8s.io/controller-runtime/pkg/cache"
+	ctrlcacheapi "sigs.k8s.io/controller-runtime/pkg/cache/cacheapi"
 	ctrlclient "sigs.k8s.io/controller-runtime/pkg/client"
 	ctrlapiutil "sigs.k8s.io/controller-runtime/pkg/client/apiutil"
 	ctrlcontroller "sigs.k8s.io/controller-runtime/pkg/controller"
@@ -84,11 +86,13 @@ func NewReconciler[A coretypes.Application, V coretypes.ApplicationVersion, T co
 	name string,
 	config *rest.Config,
 	schemeBuilder *runtime.SchemeBuilder,
+	fieldIndices map[string]ctrlcacheapi.IndexerFunc,
 	dependentsGenerator coretypes.ApplicationGenerator[A],
 ) coretypes.ApplicationReconciler[A, V, T] {
 	return &reconcilerImpl[A, V, T]{
 		name:                name,
 		schemeBuilder:       schemeBuilder,
+		fieldIndices:        fieldIndices,
 		dependentsGenerator: dependentsGenerator,
 		backoffs: map[string]*backoff.Backoff{
 			ConditionReady:                   backoff.NewBackoff(backoff.NewDefaultRateLimiter(10 * time.Second)),
@@ -103,6 +107,8 @@ type reconcilerImpl[A coretypes.Application, V coretypes.ApplicationVersion, T c
 	name                  string
 	schemeBuilder         *runtime.SchemeBuilder
 	client                corcluster.Client
+	cache                 ctrlcache.Cache
+	fieldIndices          map[string]ctrlcacheapi.IndexerFunc
 	finalizer             string
 	applicationGvk        schema.GroupVersionKind
 	applicationVersionGvk schema.GroupVersionKind
@@ -124,10 +130,7 @@ func (r *reconcilerImpl[A, V, T]) Reconcile(ctx context.Context, request ctrl.Re
 		}
 		return ctrl.Result{}, fmt.Errorf("unexpected get error: %w", err)
 	}
-	applicationDigest, err := reference.ResolveReferences(ctx, r.client, application)
-	if err != nil {
-		return ctrl.Result{}, fmt.Errorf("failed to resolve references: %w", err)
-	}
+
 	xapplication := corefacade.Application(application)
 
 	savedConditions := maps.Collect(func(yield func(string, *metav1.Condition) bool) {
@@ -177,7 +180,7 @@ func (r *reconcilerImpl[A, V, T]) Reconcile(ctx context.Context, request ctrl.Re
 				if retryAfter == nil || *retryAfter == 0 {
 					retryAfter = new(requeueIntervalWhenRetrying)
 				}
-				xapplication.Status.SetCondition(ConditionReady, metav1.ConditionUnknown, ReadyReasonRetrying, "Requeuing due to retriable error")
+				xapplication.Status.SetCondition(ConditionReady, metav1.ConditionUnknown, ReadyReasonRetrying, util.Capitalize(err.Error()))
 				result = ctrl.Result{RequeueAfter: *retryAfter}
 				err = nil
 			} else {
@@ -223,6 +226,11 @@ func (r *reconcilerImpl[A, V, T]) Reconcile(ctx context.Context, request ctrl.Re
 			}
 			return ctrl.Result{RequeueAfter: immediately}, nil
 		}
+	}
+
+	applicationDigest, err := reference.ResolveReferences(ctx, r.client, application)
+	if err != nil {
+		return ctrl.Result{}, fmt.Errorf("failed to resolve references: %w", err)
 	}
 
 	tenantList, err := util.NewList[T](r.client.Scheme())
@@ -420,7 +428,7 @@ func (r *reconcilerImpl[A, V, T]) Reconcile(ctx context.Context, request ctrl.Re
 
 func (r *reconcilerImpl[A, V, T]) SetupWithManagerAndBuilder(mgr ctrl.Manager, blder *ctrl.Builder) error {
 	config := mgr.GetConfig()
-	// cache := mgr.GetCache()
+	cache := mgr.GetCache()
 
 	// TODO: use better names
 	clientName := r.name
@@ -471,6 +479,13 @@ func (r *reconcilerImpl[A, V, T]) SetupWithManagerAndBuilder(mgr ctrl.Manager, b
 	} else {
 		return fmt.Errorf("failed to get GVK for tenant: %w", err)
 	}
+
+	for indexKey, indexFunc := range r.fieldIndices {
+		if err := cache.IndexField(context.TODO(), a, indexKey, indexFunc); err != nil {
+			return fmt.Errorf("failed to setup field index %s: %w", indexKey, err)
+		}
+	}
+	r.cache = cache
 
 	return blder.
 		For(a, ctrlbuilder.WithPredicates(ctrlpredicate.Or(

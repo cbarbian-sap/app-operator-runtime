@@ -1,14 +1,8 @@
 package types
 
-// +kubebuilder:object:generate=true
-type LocalObjectReference struct {
-	// +optional
-	APIVersion string `json:"apiVersion,omitempty"`
-	// +kubebuilder:validation:MinLength=1
-	Kind string `json:"kind"`
-	// +kubebuilder:validation:MinLength=1
-	Name string `json:"name"`
-}
+import (
+	coretypes "github.com/sap/app-operator-runtime/pkg/core/types"
+)
 
 // +kubebuilder:object:generate=true
 type ResourceTemplate struct {
@@ -23,8 +17,8 @@ type HostExposure struct {
 
 // +kubebuilder:object:generate=true
 type DomainExposure struct {
-	DomainRefs []LocalObjectReference `json:"domainRefs,omitempty"`
-	Routes     []Route                `json:"routes,omitempty"`
+	DomainRefs []coretypes.LocalObjectReference `json:"domainRefs,omitempty" notFoundPolicy:"ignoreOnDeletion"`
+	Routes     []Route                          `json:"routes,omitempty"`
 }
 
 // +kubebuilder:object:generate=true

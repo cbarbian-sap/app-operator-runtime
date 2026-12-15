@@ -110,6 +110,14 @@ func (g *generatorImpl[A, V, W]) Generate(application A, applicationVersion V) (
 			}
 			objects = append(objects, deployment)
 		}
+
+		for _, serviceExposure := range xapplicationVersion.Spec.GetServiceExposures() {
+			for _, domainRef := range serviceExposure.DomainRefs {
+				domain := domainRef.Object()
+				// TODO: xxx
+				fmt.Printf("Using domain reference %T %s/%s\n", domain, domain.GetNamespace(), domain.GetName())
+			}
+		}
 	}
 
 	return objects, nil

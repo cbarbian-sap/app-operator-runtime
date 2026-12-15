@@ -6,13 +6,15 @@ import (
 
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/rest"
+	ctrlcacheapi "sigs.k8s.io/controller-runtime/pkg/cache/cacheapi"
 )
 
-func NewReconciler[A btptypes.Application, V btptypes.ApplicationVersion, T btptypes.Tenant](
+func NewReconciler[A btptypes.Application, V btptypes.ApplicationVersion, T btptypes.Tenant, W btptypes.Workload](
 	name string,
 	config *rest.Config,
 	schemeBuilder *runtime.SchemeBuilder,
+	fieldIndices map[string]ctrlcacheapi.IndexerFunc,
 	dependentsGenerator btptypes.ApplicationVersionGenerator[A, V],
 ) btptypes.ApplicationVersionReconciler[A, V, T] {
-	return baseapplicationversion.NewReconciler[A, V, T](name, config, schemeBuilder, dependentsGenerator)
+	return baseapplicationversion.NewReconciler[A, V, T, W](name, config, schemeBuilder, fieldIndices, dependentsGenerator)
 }

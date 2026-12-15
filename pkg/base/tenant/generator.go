@@ -12,16 +12,16 @@ import (
 	ctrlclient "sigs.k8s.io/controller-runtime/pkg/client"
 )
 
-func NewGenerator[A basetypes.Application, V basetypes.ApplicationVersion, T basetypes.Tenant, O basetypes.TenantOperation, C basetypes.Domain, D basetypes.Domain]() basetypes.TenantGenerator[A, V, T, O] {
-	return &generatorImpl[A, V, T, O, C, D]{}
+func NewGenerator[A basetypes.Application, V basetypes.ApplicationVersion, T basetypes.Tenant, O basetypes.TenantOperation, C basetypes.Domain, D basetypes.Domain, W basetypes.Workload]() basetypes.TenantGenerator[A, V, T, O] {
+	return &generatorImpl[A, V, T, O, C, D, W]{}
 }
 
-type generatorImpl[A basetypes.Application, V basetypes.ApplicationVersion, T basetypes.Tenant, O basetypes.TenantOperation, C basetypes.Domain, D basetypes.Domain] struct {
+type generatorImpl[A basetypes.Application, V basetypes.ApplicationVersion, T basetypes.Tenant, O basetypes.TenantOperation, C basetypes.Domain, D basetypes.Domain, W basetypes.Workload] struct {
 }
 
-func (g *generatorImpl[A, V, T, O, C, D]) Generate(application A, applicationVersion V, tenant T) ([]ctrlclient.Object, error) {
+func (g *generatorImpl[A, V, T, O, C, D, W]) Generate(application A, applicationVersion V, tenant T) ([]ctrlclient.Object, error) {
 	// xapplication := basefacade.Application(application)
-	// xapplicationVersion := basefacade.ApplicationVersion(applicationVersion)
+	// xapplicationVersion := basefacade.ApplicationVersion[W](applicationVersion)
 	xtenant := basefacade.Tenant(tenant)
 
 	unstructuredApplication, err := runtime.DefaultUnstructuredConverter.ToUnstructured(application)

@@ -27,6 +27,9 @@ import (
 	"k8s.io/client-go/rest"
 	ctrl "sigs.k8s.io/controller-runtime"
 	ctrlbuilder "sigs.k8s.io/controller-runtime/pkg/builder"
+	ctrlcache "sigs.k8s.io/controller-runtime/pkg/cache"
+	ctrlcacheapi "sigs.k8s.io/controller-runtime/pkg/cache/cacheapi"
+	ctrlclient "sigs.k8s.io/controller-runtime/pkg/client"
 	ctrlapiutil "sigs.k8s.io/controller-runtime/pkg/client/apiutil"
 	ctrlcontroller "sigs.k8s.io/controller-runtime/pkg/controller"
 	ctrlcontrollerutil "sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
@@ -42,49 +45,32 @@ const (
 const (
 	ReadyReasonReady              = "Ready"
 	ReadyReasonDependentsNotReady = "DependentsNotReady"
-	// xxx
-	// ReadyReasonDeletionBlocked    = "DeletionBlocked"
-	ReadyReasonDeleting = "Deleting"
-	ReadyReasonRetrying = "Retrying"
-	ReadyReasonError    = "Error"
-	ReadyReasonUnknown  = "Unknown"
+	ReadyReasonDeletionBlocked    = "DeletionBlocked"
+	ReadyReasonDeleting           = "Deleting"
+	ReadyReasonRetrying           = "Retrying"
+	ReadyReasonError              = "Error"
+	ReadyReasonUnknown            = "Unknown"
 
 	DeletingReasonDeletingDependents = "DeletingDependents"
 	DeletingReasonDeleted            = "Deleted"
 )
 
 const (
-	immediately              = time.Millisecond
-	requeueIntervalWhenReady = 10 * time.Minute
-	// xxx
-	// requeueIntervalWhenDeletionBlocked = 1 * time.Minute
-	requeueIntervalWhenRetrying = 10 * time.Second
+	immediately                        = time.Millisecond
+	requeueIntervalWhenReady           = 10 * time.Minute
+	requeueIntervalWhenDeletionBlocked = 1 * time.Minute
+	requeueIntervalWhenRetrying        = 10 * time.Second
 )
 
 const (
 	actionReconcile = "Reconcile"
 )
 
-type reconcilerImpl[A basetypes.Application, V basetypes.ApplicationVersion, T basetypes.Tenant, D basetypes.Domain] struct {
-	name                  string
-	schemeBuilder         *runtime.SchemeBuilder
-	client                corcluster.Client
-	finalizer             string
-	applicationGvk        schema.GroupVersionKind
-	applicationVersionGvk schema.GroupVersionKind
-	tenantGvk             schema.GroupVersionKind
-	domainGvk             schema.GroupVersionKind
-	isNamespaced          bool
-	dependentsGenerator   basetypes.DomainGenerator[D]
-	dependentsReconciler  *correconciler.Reconciler
-	systemNamespace       string
-	backoffs              map[string]*backoff.Backoff
-}
-
-func NewClusterReconciler[A basetypes.Application, V basetypes.ApplicationVersion, T basetypes.Tenant, D basetypes.Domain](
+func NewClusterReconciler[A basetypes.Application, V basetypes.ApplicationVersion, T basetypes.Tenant, D basetypes.Domain, W basetypes.Workload](
 	name string,
 	config *rest.Config,
 	schemeBuilder *runtime.SchemeBuilder,
+	fieldIndices map[string]ctrlcacheapi.IndexerFunc,
 	dependentsGenerator basetypes.DomainGenerator[D],
 	systemNamespace string,
 ) basetypes.DomainReconciler[A, V, T, D] {
@@ -101,15 +87,17 @@ func NewClusterReconciler[A basetypes.Application, V basetypes.ApplicationVersio
 	}
 }
 
-func NewNamespacedReconciler[A basetypes.Application, V basetypes.ApplicationVersion, T basetypes.Tenant, D basetypes.Domain](
+func NewNamespacedReconciler[A basetypes.Application, V basetypes.ApplicationVersion, T basetypes.Tenant, D basetypes.Domain, W basetypes.Workload](
 	name string,
 	config *rest.Config,
 	schemeBuilder *runtime.SchemeBuilder,
+	fieldIndices map[string]ctrlcacheapi.IndexerFunc,
 	dependentsGenerator basetypes.DomainGenerator[D],
 ) basetypes.DomainReconciler[A, V, T, D] {
 	return &reconcilerImpl[A, V, T, D]{
 		name:                name,
 		schemeBuilder:       schemeBuilder,
+		fieldIndices:        fieldIndices,
 		isNamespaced:        true,
 		dependentsGenerator: dependentsGenerator,
 		backoffs: map[string]*backoff.Backoff{
@@ -117,6 +105,24 @@ func NewNamespacedReconciler[A basetypes.Application, V basetypes.ApplicationVer
 			ConditionDeleting: backoff.NewBackoff(backoff.NewDefaultRateLimiter(10 * time.Second)),
 		},
 	}
+}
+
+type reconcilerImpl[A basetypes.Application, V basetypes.ApplicationVersion, T basetypes.Tenant, D basetypes.Domain] struct {
+	name                  string
+	schemeBuilder         *runtime.SchemeBuilder
+	client                corcluster.Client
+	cache                 ctrlcache.Cache
+	fieldIndices          map[string]ctrlcacheapi.IndexerFunc
+	finalizer             string
+	applicationGvk        schema.GroupVersionKind
+	applicationVersionGvk schema.GroupVersionKind
+	tenantGvk             schema.GroupVersionKind
+	domainGvk             schema.GroupVersionKind
+	isNamespaced          bool
+	dependentsGenerator   basetypes.DomainGenerator[D]
+	dependentsReconciler  *correconciler.Reconciler
+	systemNamespace       string
+	backoffs              map[string]*backoff.Backoff
 }
 
 func (r *reconcilerImpl[A, V, T, D]) Reconcile(ctx context.Context, request ctrl.Request) (result ctrl.Result, err error) {
@@ -131,10 +137,7 @@ func (r *reconcilerImpl[A, V, T, D]) Reconcile(ctx context.Context, request ctrl
 		}
 		return ctrl.Result{}, fmt.Errorf("unexpected get error: %w", err)
 	}
-	domainDigest, err := reference.ResolveReferences(ctx, r.client, domain)
-	if err != nil {
-		return ctrl.Result{}, fmt.Errorf("failed to resolve references: %w", err)
-	}
+
 	xdomain := basefacade.Domain(domain)
 
 	if isNamespaced, err := r.client.IsObjectNamespaced(domain); err != nil {
@@ -190,7 +193,7 @@ func (r *reconcilerImpl[A, V, T, D]) Reconcile(ctx context.Context, request ctrl
 				if retryAfter == nil || *retryAfter == 0 {
 					retryAfter = new(requeueIntervalWhenRetrying)
 				}
-				xdomain.Status.SetCondition(ConditionReady, metav1.ConditionUnknown, ReadyReasonRetrying, "Requeuing due to retriable error")
+				xdomain.Status.SetCondition(ConditionReady, metav1.ConditionUnknown, ReadyReasonRetrying, util.Capitalize(err.Error()))
 				result = ctrl.Result{RequeueAfter: *retryAfter}
 				err = nil
 			} else {
@@ -238,6 +241,11 @@ func (r *reconcilerImpl[A, V, T, D]) Reconcile(ctx context.Context, request ctrl
 		}
 	}
 
+	domainDigest, err := reference.ResolveReferences(ctx, r.client, domain)
+	if err != nil {
+		return ctrl.Result{}, fmt.Errorf("failed to resolve references: %w", err)
+	}
+
 	inventory := xdomain.Status.GetInventory()
 	ownerId := ""
 	if r.isNamespaced {
@@ -269,6 +277,56 @@ func (r *reconcilerImpl[A, V, T, D]) Reconcile(ctx context.Context, request ctrl
 
 		return ctrl.Result{RequeueAfter: requeueIntervalWhenReady}, nil
 	} else {
+		applicationVersionList, err := util.NewList[V](r.client.Scheme())
+		if err != nil {
+			return ctrl.Result{}, fmt.Errorf("failed to allocate application version list: %w", err)
+		}
+		tenantList, err := util.NewList[T](r.client.Scheme())
+		if err != nil {
+			return ctrl.Result{}, fmt.Errorf("failed to allocate tenant list: %w", err)
+		}
+		if r.isNamespaced {
+			if err := r.cache.List(ctx, applicationVersionList,
+				ctrlclient.InNamespace(domain.GetNamespace()),
+				ctrlclient.MatchingFields{basetypes.CacheKeyRefDomains: util.ObjectKey(r.domainGvk, domain.GetName())},
+				ctrlclient.Limit(1),
+			); err != nil {
+				return ctrl.Result{}, fmt.Errorf("failed to list referring application versions: %w", err)
+			}
+			if err := r.cache.List(ctx, tenantList,
+				ctrlclient.InNamespace(domain.GetNamespace()),
+				ctrlclient.MatchingFields{basetypes.CacheKeyRefDomains: util.ObjectKey(r.domainGvk, domain.GetName())},
+				ctrlclient.Limit(1),
+			); err != nil {
+				return ctrl.Result{}, fmt.Errorf("failed to list referring tenants: %w", err)
+			}
+		} else {
+			if err := r.cache.List(ctx, applicationVersionList,
+				ctrlclient.MatchingFields{basetypes.CacheKeyRefDomains: util.ObjectKey(r.domainGvk, domain.GetName())},
+				ctrlclient.Limit(1),
+			); err != nil {
+				return ctrl.Result{}, fmt.Errorf("failed to list referring application versions: %w", err)
+			}
+			if err := r.cache.List(ctx, tenantList,
+				ctrlclient.MatchingFields{basetypes.CacheKeyRefDomains: util.ObjectKey(r.domainGvk, domain.GetName())},
+				ctrlclient.Limit(1),
+			); err != nil {
+				return ctrl.Result{}, fmt.Errorf("failed to list referring tenants: %w", err)
+			}
+		}
+		applicationVersions, err := util.ExtractList[V](applicationVersionList)
+		if err != nil {
+			return ctrl.Result{}, fmt.Errorf("failed to extract application versions from list: %w", err)
+		}
+		tenants, err := util.ExtractList[T](tenantList)
+		if err != nil {
+			return ctrl.Result{}, fmt.Errorf("failed to extract tenants from list: %w", err)
+		}
+		if len(applicationVersions)+len(tenants) > 0 {
+			xdomain.Status.SetCondition(ConditionReady, metav1.ConditionFalse, ReadyReasonDeletionBlocked, "Deletion blocked because at least one reference exists")
+			return ctrl.Result{RequeueAfter: requeueIntervalWhenDeletionBlocked}, nil
+		}
+
 		if xdomain.Status.AddCondition(ConditionDeleting, metav1.ConditionTrue, DeletingReasonDeletingDependents, "Waiting for dependents to be gone") {
 			xdomain.Status.SetCondition(ConditionReady, metav1.ConditionFalse, ReadyReasonDeleting, "Deleting xxx")
 			return ctrl.Result{RequeueAfter: immediately}, nil
@@ -297,7 +355,7 @@ func (r *reconcilerImpl[A, V, T, D]) Reconcile(ctx context.Context, request ctrl
 
 func (r *reconcilerImpl[A, V, T, D]) SetupWithManagerAndBuilder(mgr ctrl.Manager, blder *ctrl.Builder) error {
 	config := mgr.GetConfig()
-	// cache := mgr.GetCache()
+	cache := mgr.GetCache()
 
 	// TODO: use better names
 	clientName := r.name
@@ -356,6 +414,13 @@ func (r *reconcilerImpl[A, V, T, D]) SetupWithManagerAndBuilder(mgr ctrl.Manager
 	}
 
 	// TODO: xxx: fail already here if provided type does not match given namespace/cluster scope
+
+	for indexKey, indexFunc := range r.fieldIndices {
+		if err := cache.IndexField(context.TODO(), d, indexKey, indexFunc); err != nil {
+			return fmt.Errorf("failed to setup field index %s: %w", indexKey, err)
+		}
+	}
+	r.cache = cache
 
 	return blder.
 		For(d, ctrlbuilder.WithPredicates(ctrlpredicate.Or(
