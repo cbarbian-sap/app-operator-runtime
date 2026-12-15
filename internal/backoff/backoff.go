@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/sap/app-operator-runtime/internal/util"
+
 	"k8s.io/client-go/util/workqueue"
 )
 

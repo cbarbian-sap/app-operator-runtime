@@ -7,8 +7,8 @@ import (
 	"github.com/sap/app-operator-runtime/internal/template"
 	"github.com/sap/app-operator-runtime/internal/util"
 	basetypes "github.com/sap/app-operator-runtime/pkg/base/types"
-	"k8s.io/apimachinery/pkg/runtime"
 
+	"k8s.io/apimachinery/pkg/runtime"
 	ctrlclient "sigs.k8s.io/controller-runtime/pkg/client"
 )
 

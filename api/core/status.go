@@ -4,7 +4,6 @@ import (
 	"iter"
 
 	coretypes "github.com/sap/app-operator-runtime/pkg/core/types"
-
 	correconciler "github.com/sap/component-operator-runtime/pkg/reconciler"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"

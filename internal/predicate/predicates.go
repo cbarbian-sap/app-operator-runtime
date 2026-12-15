@@ -10,7 +10,7 @@ import (
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	ctrlclient "sigs.k8s.io/controller-runtime/pkg/client"
-	"sigs.k8s.io/controller-runtime/pkg/event"
+	ctrlevent "sigs.k8s.io/controller-runtime/pkg/event"
 	ctrlpredicate "sigs.k8s.io/controller-runtime/pkg/predicate"
 )
 
@@ -18,7 +18,7 @@ type ObservedGenerationZeroPredicate[T ctrlclient.Object] struct {
 	ctrlpredicate.Funcs
 }
 
-func (ObservedGenerationZeroPredicate[T]) Update(e event.UpdateEvent) bool {
+func (ObservedGenerationZeroPredicate[T]) Update(e ctrlevent.UpdateEvent) bool {
 	if util.IsNil(e.ObjectOld) {
 		panic(fmt.Sprintf("update event has no old object to update: %v", e))
 	}
@@ -35,7 +35,7 @@ type ConditionChangedPredicate[T ctrlclient.Object] struct {
 	ctrlpredicate.Funcs
 }
 
-func (ConditionChangedPredicate[T]) Update(e event.UpdateEvent) bool {
+func (ConditionChangedPredicate[T]) Update(e ctrlevent.UpdateEvent) bool {
 	if util.IsNil(e.ObjectOld) {
 		panic(fmt.Sprintf("update event has no old object to update: %v", e))
 	}
