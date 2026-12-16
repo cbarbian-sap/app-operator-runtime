@@ -23,20 +23,9 @@ func NewReconciler[A basetypes.Application, V basetypes.ApplicationVersion, T ba
 	if fieldIndices == nil {
 		fieldIndices = make(map[string]ctrlcacheapi.IndexerFunc)
 	}
-	// TODO: xxx: use a constant for .refs.domains
-	fieldIndices[".refs.domains"] = func(obj ctrlclient.Object) []string {
+	fieldIndices[basetypes.CacheKeyRefDomains] = func(obj ctrlclient.Object) []string {
 		var values []string
 		// TODO: xxx: implement
-		// xtenant := basefacade.Tenant(obj)
-		// for _, exposure := range xtenant.Spec.GetTenantExposures() {
-		// 	for _, domainRef := range exposure.DomainRefs {
-		// 		if i := strings.Index(domainRef.APIVersion, "/"); i < 0 {
-		// 			values = append(values, fmt.Sprintf("%s:%s:%s", "", domainRef.Kind, domainRef.Name))
-		// 		} else {
-		// 			values = append(values, fmt.Sprintf("%s:%s:%s", domainRef.APIVersion[:i], domainRef.Kind, domainRef.Name))
-		// 		}
-		// 	}
-		// }
 		return values
 	}
 	return coretenant.NewReconciler[A, V, T, O](name, config, schemeBuilder, fieldIndices, dependentsGenerator)

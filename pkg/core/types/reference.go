@@ -77,8 +77,17 @@ func (r *LocalObjectReference) Load(ctx context.Context, clnt ctrlclient.Client,
 }
 
 func (r *LocalObjectReference) Digest() string {
-	// TODO: xxx
-	return "xxx"
+	if !r.loaded {
+		// note: xxx: we can't panic here because this might be called in case of not-found situations
+		return ""
+	}
+	data := []any{r.object.GetAnnotations(), r.object.GetGeneration()}
+	if status, ok := util.GetStatus(r.object).(Status); ok {
+		// TODO: xxx: is that really optimal?
+		data = append(data, status.GetObservedGeneration())
+		data = append(data, status.GetObservedDigest())
+	}
+	return util.CalculateDigest(data)
 }
 
 func (r *LocalObjectReference) Object() ctrlclient.Object {

@@ -140,14 +140,6 @@ func (r *reconcilerImpl[A, V, T, D]) Reconcile(ctx context.Context, request ctrl
 
 	xdomain := basefacade.Domain(domain)
 
-	if isNamespaced, err := r.client.IsObjectNamespaced(domain); err != nil {
-		return ctrl.Result{}, fmt.Errorf("failed to determine if object is namespaced: %w", err)
-	} else if r.isNamespaced && !isNamespaced {
-		return ctrl.Result{}, fmt.Errorf("expected a namespaced object, but got a cluster-scoped object")
-	} else if !r.isNamespaced && isNamespaced {
-		return ctrl.Result{}, fmt.Errorf("expected a cluster-scoped object, but got a namespaced object")
-	}
-
 	savedConditions := maps.Collect(func(yield func(string, *metav1.Condition) bool) {
 		for cond := range xdomain.Status.EachCondition() {
 			if !yield(cond.Type, cond.DeepCopy()) {
@@ -413,7 +405,13 @@ func (r *reconcilerImpl[A, V, T, D]) SetupWithManagerAndBuilder(mgr ctrl.Manager
 		return fmt.Errorf("failed to get GVK for xxx: %w", err)
 	}
 
-	// TODO: xxx: fail already here if provided type does not match given namespace/cluster scope
+	if isNamespaced, err := r.client.IsObjectNamespaced(d); err != nil {
+		return fmt.Errorf("failed to determine if reconciled domain object is namespaced: %w", err)
+	} else if r.isNamespaced && !isNamespaced {
+		return fmt.Errorf("expected a namespaced domain object, but got a cluster-scoped one")
+	} else if !r.isNamespaced && isNamespaced {
+		return fmt.Errorf("expected a cluster-scoped domain object, but got a namespaced one")
+	}
 
 	for indexKey, indexFunc := range r.fieldIndices {
 		if err := cache.IndexField(context.TODO(), d, indexKey, indexFunc); err != nil {
@@ -428,26 +426,6 @@ func (r *reconcilerImpl[A, V, T, D]) SetupWithManagerAndBuilder(mgr ctrl.Manager
 			ctrlpredicate.GenerationChangedPredicate{},
 			predicate.ObservedGenerationZeroPredicate[A]{},
 		))).
-		// Watches(v, ctrlhandler.EnqueueRequestsFromMapFunc(func(ctx context.Context, object ctrlclient.Object) []ctrl.Request {
-		// 	xobject := facade.New[applicationReferrer, coretypes.Status](object)
-		// 	return []ctrl.Request{{NamespacedName: apitypes.NamespacedName{
-		// 		Namespace: xobject.GetNamespace(),
-		// 		Name:      xobject.Spec.GetApplicationName(),
-		// 	}}}
-		// }), ctrlbuilder.WithPredicates(
-		// 	// TODO: or use something like ConditionReadyPredicate (or just ReadyPredicate)
-		// 	predicate.ConditionChangedPredicate[V]{},
-		// )).
-		// Watches(t, ctrlhandler.EnqueueRequestsFromMapFunc(func(ctx context.Context, object ctrlclient.Object) []ctrl.Request {
-		// 	xobject := facade.New[applicationReferrer, coretypes.Status](object)
-		// 	return []ctrl.Request{{NamespacedName: apitypes.NamespacedName{
-		// 		Namespace: xobject.GetNamespace(),
-		// 		Name:      xobject.Spec.GetApplicationName(),
-		// 	}}}
-		// }), ctrlbuilder.WithPredicates(
-		// 	// TODO: or use something like ConditionReadyPredicate (or just ReadyPredicate)
-		// 	predicate.ConditionChangedPredicate[T]{},
-		// )).
 		Named(r.name).
 		Complete(r)
 }

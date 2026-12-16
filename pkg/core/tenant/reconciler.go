@@ -344,7 +344,6 @@ func (r *reconcilerImpl[A, V, T, O]) Reconcile(ctx context.Context, request ctrl
 		if len(events) > 0 {
 			xtenant.Status.SetRevision(xtenant.Status.GetRevision() + 1)
 			xtenant.Status.SetEvents(events)
-			// xxx: check ready condition message
 			xtenant.Status.SetCondition(ConditionReady, metav1.ConditionFalse, ReadyReasonBumpingRevision, "Processing next revision")
 			return ctrl.Result{RequeueAfter: immediately}, nil
 		}
