@@ -237,9 +237,9 @@ func (r *reconcilerImpl[A, V, T]) Reconcile(ctx context.Context, request ctrl.Re
 	if err != nil {
 		return ctrl.Result{}, fmt.Errorf("failed to allocate tenant list: %w", err)
 	}
-	if err := r.client.List(ctx, tenantList,
+	if err := r.cache.List(ctx, tenantList,
 		ctrlclient.InNamespace(application.GetNamespace()),
-		ctrlclient.MatchingFields{"spec.applicationName": application.GetName()},
+		ctrlclient.MatchingFields{coretypes.CacheKeyApplication: application.GetName()},
 	); err != nil {
 		return ctrl.Result{}, fmt.Errorf("failed to list tenants: %w", err)
 	}
@@ -377,9 +377,9 @@ func (r *reconcilerImpl[A, V, T]) Reconcile(ctx context.Context, request ctrl.Re
 			if err != nil {
 				return ctrl.Result{}, fmt.Errorf("failed to allocate application version list: %w", err)
 			}
-			if err := r.client.List(ctx, applicationVersionList,
+			if err := r.cache.List(ctx, applicationVersionList,
 				ctrlclient.InNamespace(application.GetNamespace()),
-				ctrlclient.MatchingFields{"spec.applicationName": application.GetName()},
+				ctrlclient.MatchingFields{coretypes.CacheKeyApplication: application.GetName()},
 			); err != nil {
 				return ctrl.Result{}, fmt.Errorf("failed to list application versions: %w", err)
 			}

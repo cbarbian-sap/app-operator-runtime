@@ -482,6 +482,16 @@ func (r *reconcilerImpl[A, V, T, O]) SetupWithManagerAndBuilder(mgr ctrl.Manager
 		return fmt.Errorf("failed to get GVK for tenant operation: %w", err)
 	}
 
+	r.fieldIndices[coretypes.CacheKeyApplication] = func(obj ctrlclient.Object) []string {
+		return []string{corefacade.Tenant(obj).Spec.GetApplicationName()}
+	}
+	r.fieldIndices[coretypes.CacheKeyApplicationVersion] = func(obj ctrlclient.Object) []string {
+		if currentApplicationVersion := corefacade.Tenant(obj).Status.GetCurrentApplicationVersion(); currentApplicationVersion == nil {
+			return nil
+		} else {
+			return []string{currentApplicationVersion.Name}
+		}
+	}
 	for indexKey, indexFunc := range r.fieldIndices {
 		if err := cache.IndexField(context.TODO(), t, indexKey, indexFunc); err != nil {
 			return fmt.Errorf("failed to setup field index %s: %w", indexKey, err)

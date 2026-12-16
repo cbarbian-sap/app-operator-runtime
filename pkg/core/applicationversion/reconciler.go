@@ -262,9 +262,9 @@ func (r *reconcilerImpl[A, V, T]) Reconcile(ctx context.Context, request ctrl.Re
 		if err != nil {
 			return ctrl.Result{}, fmt.Errorf("failed to allocate tenant list: %w", err)
 		}
-		if err := r.client.List(ctx, tenantList,
+		if err := r.cache.List(ctx, tenantList,
 			ctrlclient.InNamespace(applicationVersion.GetNamespace()),
-			ctrlclient.MatchingFields{"status.currentApplicationVersion.name": applicationVersion.GetName()},
+			ctrlclient.MatchingFields{coretypes.CacheKeyApplicationVersion: applicationVersion.GetName()},
 			ctrlclient.Limit(1),
 		); err != nil {
 			return ctrl.Result{}, fmt.Errorf("failed to list tenants: %w", err)
@@ -365,6 +365,9 @@ func (r *reconcilerImpl[A, V, T]) SetupWithManagerAndBuilder(mgr ctrl.Manager, b
 		return fmt.Errorf("failed to get GVK for tenant: %w", err)
 	}
 
+	r.fieldIndices[coretypes.CacheKeyApplication] = func(obj ctrlclient.Object) []string {
+		return []string{corefacade.ApplicationVersion(obj).Spec.GetApplicationName()}
+	}
 	for indexKey, indexFunc := range r.fieldIndices {
 		if err := cache.IndexField(context.TODO(), v, indexKey, indexFunc); err != nil {
 			return fmt.Errorf("failed to setup field index %s: %w", indexKey, err)
